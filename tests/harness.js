@@ -229,6 +229,18 @@ function run() {
   const enemyWeaponBlock = src.slice(src.indexOf("function drawEnemyHeldWeapon"), src.indexOf("class Player"));
   ok(!enemyWeaponBlock.includes("CHARACTER_RENDER_SCALE") && !enemyWeaponBlock.includes("enemy.scaleBias"),
     "enemy weapon size does not grow with enemy character scale");
+  ok(src.includes("const CHARACTER_RENDER_SCALE = 4.0"), "reference-inspired characters use a larger render scale");
+  const farDraw = src.indexOf("drawTiled(bgFar");
+  const groundDraw = src.indexOf("drawTiled(bgGround", farDraw);
+  const midDraw = src.indexOf("drawTiled(bgMid", farDraw);
+  ok(farDraw >= 0 && groundDraw > farDraw && midDraw > groundDraw,
+    "street ground renders behind shop facades");
+  ok(src.includes("const horizonY = H * 0.46") && src.includes("中央遠景は細い高層ビル"),
+    "background uses a central vanishing-point street composition");
+  ok(src.includes("s.h > s.w * 1.5") && src.includes("chars.forEach"),
+    "vertical neon signs render text vertically instead of overflowing");
+  ok(src.includes('armor: "#687483"') && src.includes('jacket: "#293141"'),
+    "reference-inspired robot and street-fighter palettes are present");
   const touchBlock = html.match(/<div id="touch-ui">[\s\S]*?<\/div>\s*<!-- Title -->/);
   const touchActions = touchBlock ? [...touchBlock[0].matchAll(/data-action="([^"]+)"/g)].map(m => m[1]) : [];
   ok(touchActions.length === 3 && touchActions.includes("jump") && touchActions.includes("attack") && touchActions.includes("guard"),

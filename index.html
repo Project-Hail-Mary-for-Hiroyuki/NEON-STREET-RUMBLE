@@ -1179,8 +1179,8 @@ loadSettings();
 /* 2D固定: 全キャラクターが同一の地面線に立ち、同一スケールで描画される */
 const GROUND_Y = H * 0.74;   /* キャラの足元が立つ地面線(画面Y) */
 const CHAR_SCALE = 1.5;      /* ゲームロジック（当たり判定・攻撃距離）用ベーススケール。変更禁止 */
-const CHARACTER_RENDER_SCALE = 3.0; /* 描画専用倍率。CHAR_SCALEとは独立。
-   実測: 2.5 → 約60px、3.0 → 約72px (目標 64-80px) */
+const CHARACTER_RENDER_SCALE = 4.0; /* 描画専用倍率。CHAR_SCALEとは独立。
+   参考動画のようにキャラを背景へ埋もれさせず、約2.5〜3頭身で主役として大きく見せる。 */
 const depthInfo = () => ({ scale: CHAR_SCALE, groundY: GROUND_Y });
 const AREA_SCROLL_SPEED = 360; /* 次面への自動スクロール速度(px/s) */
 const stageTheme = stageIndex => STAGES[stageIndex] ? STAGES[stageIndex].theme : "downtown";
@@ -1937,9 +1937,20 @@ function drawNeonSign(c, s, bright) {
   c.strokeRect(s.x + 4, s.y + 4, s.w - 8, s.h - 8);
   c.globalAlpha = clamp(0.45 + 0.55 * bright, 0, 1);
   c.fillStyle = "#fff";
-  c.font = `bold ${Math.min(20, s.h - 14)}px 'Arial Black','MS Gothic',sans-serif`;
   c.textAlign = "center"; c.textBaseline = "middle";
-  c.fillText(s.text, s.x + s.w / 2, s.y + s.h / 2 + 1);
+  if (s.h > s.w * 1.5) {
+    /* 縦長看板は文字を縦組みにし、長い店名が壁へはみ出さないようにする。 */
+    const chars = Array.from(String(s.text)).slice(0, 6);
+    const fs = Math.max(9, Math.min(15, s.w - 16));
+    c.font = `bold ${fs}px 'Arial Black','MS Gothic',sans-serif`;
+    const step = Math.min(fs + 3, (s.h - 18) / Math.max(1, chars.length));
+    const y0 = s.y + s.h / 2 - step * (chars.length - 1) / 2;
+    chars.forEach((ch, i) => c.fillText(ch, s.x + s.w / 2, y0 + i * step));
+  } else {
+    const fs = Math.max(9, Math.min(20, s.h - 14, s.w / Math.max(4, String(s.text).length * 0.58)));
+    c.font = `bold ${fs}px 'Arial Black','MS Gothic',sans-serif`;
+    c.fillText(s.text, s.x + s.w / 2, s.y + s.h / 2 + 1);
+  }
   c.restore();
   c.globalAlpha = 1;
 }
@@ -1947,180 +1958,234 @@ function drawNeonSign(c, s, bright) {
 function buildBackground(themeKey) {
   const theme = THEMES[themeKey] || THEMES.downtown;
   neonSigns.length = 0;
-  /* FAR: distant city and sky */
+  const horizonY = H * 0.46;
+  const vpX = W * 0.5;
+  const baseY = GROUND_Y + 12;
+
+  for (const layer of [bgFar, bgMid, bgGround]) {
+    layer.getContext("2d").clearRect(0, 0, W, H);
+  }
+
+  /* FAR: 参考動画のような青紫の夜空、中央へ抜ける高層ビル、ネオン霞。 */
   {
     const c = bgFar.getContext("2d");
-    // Gradient sky
     const sky = c.createLinearGradient(0, 0, 0, H);
     sky.addColorStop(0, theme.sky[0]);
-    sky.addColorStop(0.3, theme.sky[1]);
-    sky.addColorStop(0.6, theme.sky[2]);
+    sky.addColorStop(0.42, theme.sky[1]);
+    sky.addColorStop(0.7, theme.sky[2]);
     sky.addColorStop(1, theme.sky[3]);
     c.fillStyle = sky;
     c.fillRect(0, 0, W, H);
-    // Stars
-    for (let i = 0; i < 120; i++) {
-      c.fillStyle = `rgba(255,255,255,${rand(0.3, 0.9)})`;
-      c.fillRect(rand(0, W), rand(0, H * 0.6), rand(1, 2), rand(1, 2));
-    }
-    // Distant city glow (horizontal band)
-    const glow = c.createLinearGradient(0, H * 0.25, 0, H * 0.35);
-    glow.addColorStop(0, theme.glow[0]);
-    glow.addColorStop(0.5, theme.glow[1]);
-    glow.addColorStop(1, theme.glow[2]);
-    c.fillStyle = glow;
-    c.fillRect(0, H * 0.25, W, H * 0.1);
-    // Moon
-    c.save();
-    c.shadowColor = theme.moon.shadow;
-    c.shadowBlur = 40;
-    c.fillStyle = theme.moon.color;
-    c.beginPath(); c.arc(W * 0.82, H * 0.14, 26, 0, TAU); c.fill();
-    c.restore();
-    // Distant skyline silhouette
-    const skylineY = H * 0.38;
-    let x = -20;
-    while (x < W + 20) {
-      const bw = rand(40, 120), bh = rand(50, 150);
-      c.fillStyle = theme.skyline;
-      c.fillRect(x, skylineY - bh, bw, bh + 20);
-      x += bw + rand(5, 15);
-    }
-    // Far neon signs (faint)
-    const farNeon = theme.farNeon.map(s => ({ ...s, y: H * s.y }));
-    for (const s of farNeon) {
-      c.save();
-      c.globalAlpha = 0.15;
-      c.fillStyle = s.color;
-      c.font = `bold ${s.h}px 'Arial Black', sans-serif`;
-      c.fillText(s.text, s.x, s.y + s.h * 0.8);
-      c.restore();
-    }
-  }
 
-  /* MID: buildings, windows, graffiti, neon signs */
-  {
-    const c = bgMid.getContext("2d");
-    const baseY = GROUND_Y + 14;
-    // More varied buildings
-    const buildings = [
-      { x: -80, w: 160, h: 180 }, { x: 100, w: 140, h: 160 },
-      { x: 260, w: 200, h: 220 }, { x: 480, w: 180, h: 200 },
-      { x: 680, w: 220, h: 240 }, { x: 920, w: 150, h: 190 }
+    const haze = c.createRadialGradient(vpX, horizonY, 6, vpX, horizonY, W * 0.42);
+    haze.addColorStop(0, hexToRgba(theme.graffiti[1] || "#33ddff", 0.24));
+    haze.addColorStop(0.32, hexToRgba(theme.graffiti[0] || "#ff4ec7", 0.16));
+    haze.addColorStop(1, "rgba(0,0,0,0)");
+    c.fillStyle = haze;
+    c.fillRect(0, H * 0.14, W, H * 0.64);
+
+    /* 中央遠景は細い高層ビルにして、明確な消失点を作る。 */
+    const towers = [
+      { x: -150, w: 82, h: 190 }, { x: -72, w: 62, h: 250 },
+      { x: -8, w: 56, h: 305 }, { x: 54, w: 72, h: 225 }, { x: 132, w: 58, h: 172 }
     ];
-    for (const b of buildings) {
-      c.fillStyle = choice(theme.buildings);
-      c.fillRect(b.x, baseY - b.h, b.w, b.h + 20);
-      // Windows
-      for (let wy = baseY - b.h + 16; wy < baseY - 24; wy += 24) {
-        for (let wx = b.x + 10; wx < b.x + b.w - 12; wx += 20) {
-          if (Math.random() < 0.3) {
-            c.fillStyle = Math.random() < 0.6
-              ? `rgba(255,200,120,${rand(0.4, 0.9)})`
-              : `rgba(160,230,255,${rand(0.3, 0.7)})`;
-            c.fillRect(wx, wy, 7, 12);
-          } else {
-            c.fillStyle = "rgba(40,32,70,0.9)";
-            c.fillRect(wx, wy, 7, 12);
-          }
+    for (let i = 0; i < towers.length; i++) {
+      const t = towers[i];
+      const x = vpX + t.x;
+      const y = horizonY - t.h;
+      c.fillStyle = i % 2 ? theme.buildings[1] : theme.skyline;
+      c.fillRect(x, y, t.w, t.h + 18);
+      for (let wy = y + 15; wy < horizonY - 8; wy += 18) {
+        for (let wx = x + 9; wx < x + t.w - 8; wx += 14) {
+          if (((wx + wy + i) | 0) % 3 !== 0) continue;
+          c.fillStyle = i % 2 ? "rgba(110,220,255,0.45)" : "rgba(255,120,220,0.38)";
+          c.fillRect(wx, wy, 3, 6);
         }
       }
     }
-    // Graffiti
-    const gCols = theme.graffiti;
-    const spots = [
-      { x: 50, y: baseY - 90, s: 1.0 }, { x: 200, y: baseY - 60, s: 0.9 },
-      { x: 450, y: baseY - 100, s: 1.2 }, { x: 700, y: baseY - 70, s: 0.8 },
-      { x: 900, y: baseY - 80, s: 1.1 }
-    ];
-    c.save();
-    for (const g of spots) {
-      c.globalAlpha = 0.85;
-      const col = choice(gCols);
-      c.strokeStyle = col; c.lineWidth = 2;
-      c.font = `bold ${18 * g.s}px 'Arial Black', sans-serif`;
-      c.save();
-      c.translate(g.x, g.y); c.rotate(rand(-0.15, 0.15));
-      c.strokeText(choice(theme.graffitiWords), 0, 0);
-      c.globalAlpha = 0.4;
-      c.fillText(choice(["★", "◆", "⚡", "Ω", "△", "◇"]), rand(25, 65), rand(-12, 12));
-      c.restore();
-    }
-    c.restore();
-    c.globalAlpha = 1;
-    // Neon signs (theme-driven)
-    const defs = theme.signs.map(s => ({ ...s, y: baseY + s.y }));
-    for (const s of defs) {
-      s.flicker = rand(0, 1);
-      s.flickerSpeed = rand(2, 5);
-      s.flickerAmt = rand(0.05, 0.25);
-      neonSigns.push(s);
-      drawNeonSign(c, s, 1);
-    }
+
+    /* 遠景の霧を水平に重ね、路地の奥を明るくする。 */
+    const fogBand = c.createLinearGradient(0, horizonY - 65, 0, horizonY + 24);
+    fogBand.addColorStop(0, "rgba(120,110,210,0)");
+    fogBand.addColorStop(0.6, "rgba(120,110,210,0.15)");
+    fogBand.addColorStop(1, "rgba(255,110,220,0.08)");
+    c.fillStyle = fogBand;
+    c.fillRect(0, horizonY - 70, W, 105);
   }
 
-  /* GROUND: street with enhanced wet reflections */
+  /* MID: 左右に店舗を寄せ、中央の道路を空ける。暖色の店内と縦ネオンを増やす。 */
+  {
+    const c = bgMid.getContext("2d");
+    const facades = [
+      { x: -80, w: 250, h: 350, side: -1, col: 0 },
+      { x: 150, w: 190, h: 300, side: -1, col: 2 },
+      { x: W - 340, w: 190, h: 300, side: 1, col: 3 },
+      { x: W - 170, w: 250, h: 350, side: 1, col: 1 }
+    ];
+    for (const b of facades) {
+      const top = baseY - b.h;
+      c.fillStyle = theme.buildings[b.col % theme.buildings.length];
+      c.fillRect(b.x, top, b.w, b.h + 18);
+
+      /* レンガ/外壁の横目地。 */
+      c.strokeStyle = "rgba(200,190,220,0.07)";
+      c.lineWidth = 1;
+      for (let y = top + 18; y < baseY - 95; y += 18) {
+        c.beginPath(); c.moveTo(b.x, y); c.lineTo(b.x + b.w, y); c.stroke();
+      }
+
+      /* 上階窓。奥側ほど少なめで、暖色と青色を混ぜる。 */
+      for (let y = top + 28; y < baseY - 112; y += 48) {
+        for (let x = b.x + 22; x < b.x + b.w - 28; x += 54) {
+          c.fillStyle = "rgba(7,12,24,0.85)";
+          c.fillRect(x, y, 26, 30);
+          if (((x + y) | 0) % 3 !== 1) {
+            c.fillStyle = ((x + y) | 0) % 2 ? "rgba(255,205,125,0.60)" : "rgba(105,220,255,0.42)";
+            c.fillRect(x + 3, y + 3, 20, 24);
+          }
+        }
+      }
+
+      /* 1階店舗。参考動画の黄色い店内照明と青い庇。 */
+      const shopX = b.side < 0 ? b.x + b.w - 122 : b.x + 18;
+      const shopW = 104;
+      c.fillStyle = "rgba(20,24,32,0.95)";
+      c.fillRect(shopX - 5, baseY - 100, shopW + 10, 100);
+      c.fillStyle = "rgba(255,205,125,0.72)";
+      c.fillRect(shopX, baseY - 88, shopW, 78);
+      c.fillStyle = "rgba(55,80,105,0.92)";
+      c.fillRect(shopX - 6, baseY - 103, shopW + 12, 14);
+      for (let a = 0; a < 6; a++) {
+        c.fillStyle = a % 2 ? "rgba(105,220,255,0.75)" : "rgba(235,235,240,0.68)";
+        c.fillRect(shopX - 3 + a * ((shopW + 6) / 6), baseY - 103, (shopW + 6) / 6, 11);
+      }
+      c.strokeStyle = "rgba(35,40,50,0.8)";
+      c.strokeRect(shopX, baseY - 88, shopW, 78);
+      c.beginPath(); c.moveTo(shopX + shopW / 2, baseY - 88); c.lineTo(shopX + shopW / 2, baseY - 10); c.stroke();
+    }
+
+    /* 看板は左右壁面へ集約。縦長も混ぜて路地感を出す。 */
+    const slots = [
+      { x: 35, y: 122, w: 110, h: 34 },
+      { x: 178, y: 86, w: 46, h: 118 },
+      { x: 260, y: 174, w: 105, h: 30 },
+      { x: W - 365, y: 152, w: 105, h: 30 },
+      { x: W - 222, y: 78, w: 46, h: 126 },
+      { x: W - 150, y: 122, w: 112, h: 34 }
+    ];
+    for (let i = 0; i < slots.length; i++) {
+      const src = theme.signs[i % theme.signs.length];
+      const sl = slots[i];
+      const sign = {
+        x: sl.x, y: sl.y, w: sl.w, h: sl.h,
+        text: src.text, color: src.color,
+        flicker: rand(0, 1), flickerSpeed: rand(2, 5), flickerAmt: rand(0.04, 0.2)
+      };
+      neonSigns.push(sign);
+      drawNeonSign(c, sign, 1);
+    }
+
+    /* 街灯と電線。 */
+    const lamps = [
+      { x: 338, base: baseY - 6, dir: 1 },
+      { x: W - 338, base: baseY - 6, dir: -1 }
+    ];
+    for (const l of lamps) {
+      c.strokeStyle = "rgba(90,115,135,0.95)";
+      c.lineWidth = 5;
+      c.beginPath(); c.moveTo(l.x, l.base); c.lineTo(l.x, l.base - 178); c.stroke();
+      c.lineWidth = 4;
+      c.beginPath(); c.moveTo(l.x, l.base - 174); c.quadraticCurveTo(l.x + l.dir * 18, l.base - 194, l.x + l.dir * 42, l.base - 190); c.stroke();
+      c.save();
+      c.shadowColor = "#ffe6a6"; c.shadowBlur = 20;
+      c.fillStyle = "#ffe6a6";
+      c.fillRect(l.x + l.dir * 34 - 7, l.base - 194, 17, 7);
+      c.restore();
+    }
+    c.strokeStyle = "rgba(20,24,34,0.78)";
+    c.lineWidth = 2;
+    c.beginPath(); c.moveTo(-20, H * 0.21); c.quadraticCurveTo(vpX, H * 0.31, W + 20, H * 0.18); c.stroke();
+    c.beginPath(); c.moveTo(-20, H * 0.28); c.quadraticCurveTo(vpX, H * 0.35, W + 20, H * 0.26); c.stroke();
+
+    /* 路肩小物。 */
+    c.fillStyle = "#304542"; c.fillRect(284, baseY - 45, 43, 42);
+    c.fillStyle = "#47635a"; c.fillRect(278, baseY - 49, 55, 8);
+    c.fillStyle = "#39424a"; c.fillRect(W - 310, baseY - 58, 34, 55);
+    c.fillStyle = "#515d66"; c.fillRect(W - 315, baseY - 64, 44, 8);
+  }
+
+  /* GROUND: 道路を中央消失点から手前へ広げ、左右に歩道を置く。 */
   {
     const c = bgGround.getContext("2d");
-    // Road gradient: darker with subtle texture
-    const g = c.createLinearGradient(0, GROUND_Y, 0, H);
-    g.addColorStop(0, theme.ground[0]);
-    g.addColorStop(0.2, theme.ground[1]);
-    g.addColorStop(0.5, theme.ground[2]);
-    g.addColorStop(0.8, theme.ground[3]);
-    g.addColorStop(1, theme.ground[4]);
-    c.fillStyle = g;
-    c.fillRect(0, GROUND_Y, W, H - GROUND_Y);
-    // Vanishing point lines
-    const vpX = W / 2;
-    c.strokeStyle = theme.vpLine;
+    const ground = c.createLinearGradient(0, horizonY, 0, H);
+    ground.addColorStop(0, theme.ground[0]);
+    ground.addColorStop(0.45, theme.ground[1]);
+    ground.addColorStop(1, theme.ground[4]);
+    c.fillStyle = ground;
+    c.fillRect(0, horizonY, W, H - horizonY);
+
+    /* 歩道の台形。 */
+    c.fillStyle = "rgba(48,52,64,0.92)";
+    c.beginPath(); c.moveTo(0, horizonY); c.lineTo(vpX - 72, horizonY); c.lineTo(W * 0.16, H); c.lineTo(0, H); c.closePath(); c.fill();
+    c.beginPath(); c.moveTo(W, horizonY); c.lineTo(vpX + 72, horizonY); c.lineTo(W * 0.84, H); c.lineTo(W, H); c.closePath(); c.fill();
+
+    /* 車道。 */
+    const road = c.createLinearGradient(0, horizonY, 0, H);
+    road.addColorStop(0, "rgba(34,39,52,0.96)");
+    road.addColorStop(1, "rgba(18,24,36,0.98)");
+    c.fillStyle = road;
+    c.beginPath();
+    c.moveTo(vpX - 72, horizonY); c.lineTo(vpX + 72, horizonY);
+    c.lineTo(W * 0.84, H); c.lineTo(W * 0.16, H); c.closePath(); c.fill();
+
+    c.strokeStyle = "rgba(190,205,220,0.22)";
     c.lineWidth = 2;
+    c.beginPath(); c.moveTo(vpX - 72, horizonY); c.lineTo(W * 0.16, H); c.stroke();
+    c.beginPath(); c.moveTo(vpX + 72, horizonY); c.lineTo(W * 0.84, H); c.stroke();
+
+    /* 中央線を遠近付きの短いダッシュで。 */
+    for (let i = 0; i < 7; i++) {
+      const t0 = 0.08 + i * 0.13;
+      const t1 = t0 + 0.055 + i * 0.006;
+      const y0 = lerp(horizonY, H, t0), y1 = lerp(horizonY, H, Math.min(1, t1));
+      const w0 = lerp(2, 9, t0), w1 = lerp(2, 12, t1);
+      c.fillStyle = "rgba(235,238,225,0.24)";
+      c.beginPath(); c.moveTo(vpX - w0, y0); c.lineTo(vpX + w0, y0); c.lineTo(vpX + w1, y1); c.lineTo(vpX - w1, y1); c.closePath(); c.fill();
+    }
+
+    /* 横断歩道。戦闘エリアの少し後ろへ置く。 */
+    const crossY = GROUND_Y - 42;
     for (let i = -4; i <= 4; i++) {
-      c.beginPath();
-      c.moveTo(vpX + i * 10, GROUND_Y);
-      c.lineTo(vpX + i * 250, H + 20);
-      c.stroke();
+      const x = vpX + i * 42;
+      c.save(); c.globalAlpha = 0.24;
+      c.fillStyle = "#d9dde4";
+      c.fillRect(x - 14, crossY, 26, 8);
+      c.restore();
     }
-    // Lane markings
-    c.strokeStyle = theme.lane;
-    c.lineWidth = 1;
-    for (let i = 0; i < 20; i++) {
-      const t = i / 20;
-      const y = lerp(GROUND_Y, H, t);
-      const dashStart = lerp(0, W * 0.8, t);
-      const dashLen = 20 * (1 + Math.sin(i * 0.5) * 0.2);
-      c.beginPath();
-      c.moveTo(dashStart, y);
-      c.lineTo(dashStart + dashLen, y);
-      c.stroke();
-    }
-    // Wet reflections from neon signs (enhanced)
+
+    /* ネオンの濡れた反射。 */
     for (const s of neonSigns) {
-      const baseX = s.x + s.w / 2;
-      const refl = c.createLinearGradient(0, GROUND_Y, 0, H);
-      refl.addColorStop(0, hexToRgba(s.color, 0.3));
+      const baseX = clamp(s.x + s.w / 2, W * 0.19, W * 0.81);
+      const refl = c.createLinearGradient(0, GROUND_Y - 20, 0, H);
+      refl.addColorStop(0, hexToRgba(s.color, 0.15));
       refl.addColorStop(1, hexToRgba(s.color, 0));
       c.fillStyle = refl;
       c.beginPath();
-      c.moveTo(baseX - 100, GROUND_Y);
-      c.lineTo(baseX + 100, GROUND_Y);
-      c.lineTo(baseX + 250, H);
-      c.lineTo(baseX - 250, H);
-      c.closePath();
-      c.fill();
+      c.moveTo(baseX - 18, GROUND_Y - 18); c.lineTo(baseX + 18, GROUND_Y - 18);
+      c.lineTo(baseX + 70, H); c.lineTo(baseX - 70, H); c.closePath(); c.fill();
     }
-    // Occasional puddles
-    for (let p = 0; p < 3; p++) {
-      const puddleX = rand(W * 0.2, W * 0.8);
-      const puddleY = rand(GROUND_Y + 20, H - 20);
-      const puddleW = rand(60, 120);
-      const puddleH = rand(10, 20);
-      c.save();
-      c.globalAlpha = 0.15;
+
+    /* 路面の細い亀裂と水たまり。 */
+    c.strokeStyle = "rgba(110,120,145,0.16)";
+    c.lineWidth = 1;
+    for (let i = 0; i < 10; i++) {
+      const x = rand(W * 0.2, W * 0.8), y = rand(GROUND_Y - 20, H - 18);
+      c.beginPath(); c.moveTo(x, y); c.lineTo(x + rand(-18, 18), y + rand(4, 14)); c.lineTo(x + rand(-28, 28), y + rand(12, 26)); c.stroke();
+    }
+    for (let i = 0; i < 4; i++) {
+      c.save(); c.globalAlpha = 0.14;
       c.fillStyle = theme.puddle;
-      c.beginPath();
-      c.ellipse(puddleX, puddleY, puddleW / 2, puddleH / 2, 0, 0, TAU);
-      c.fill();
+      c.beginPath(); c.ellipse(rand(W * 0.22, W * 0.78), rand(GROUND_Y + 12, H - 16), rand(40, 85), rand(5, 12), 0, 0, TAU); c.fill();
       c.restore();
     }
   }
@@ -2624,14 +2689,13 @@ function chibiPalette(kind, color, jointColor) {
     return { armor: color || "#6a6470", accent, face: chibiFace, shoes: accent };
   }
   if (kind === "fighter") {
-    const hair = color || "#b85cff";
-    return { hair, jacket: hair, pants: "#3a2343", face: chibiFace, accent, shoes: accent };
+    return { hair: "#151923", jacket: "#293141", pants: "#171b25", face: chibiFace, accent: jointColor || "#ff4ec7", shoes: "#11141c" };
   }
   if (kind === "ninja") {
     return { hair: "#090b10", jacket: color || "#16181f", pants: "#0e1118", face: "#20242d", accent: jointColor || "#ff4a3a", shoes: "#090b10" };
   }
   if (kind === "robot") {
-    return { armor: color || "#3d4452", accent: jointColor || "#ff3030", face: "#141820", shoes: "#252a33" };
+    return { armor: "#687483", accent: jointColor || "#ff3030", face: "#202833", shoes: "#343d48" };
   }
   if (kind === "kungfu") {
     return { hair: "#2a1820", jacket: color || "#ffb840", pants: "#782c4e", face: chibiFace, accent: jointColor || "#ff4ec7", shoes: "#2b1721" };
@@ -2640,7 +2704,7 @@ function chibiPalette(kind, color, jointColor) {
     return { armor: color || "#3a4a5a", accent: jointColor || "#7ee0ff", face: "#101820", shoes: jointColor || "#7ee0ff" };
   }
   const main = color || "#3ecbff";
-  return { hair: main, jacket: main, pants: "#15222c", face: chibiFace, accent, shoes: accent };
+  return { hair: "#168bd2", jacket: main, pants: "#168bd2", face: "#0d6ea8", accent: jointColor || "#d9fbff", shoes: "#66e5ff" };
 }
 function chibiRect(cells, x, y, w, h, col) {
   for (let j = y; j < y + h; j++)
@@ -2788,98 +2852,99 @@ function drawStick(o) {
 }
 
 /* ==================== Chibi body builders ==================== */
-/* hero / fighter 共用の小柄ボディ(短いジャケット・短く太い手足) */
+/* hero / fighter 共用。参考動画の格闘キャラに合わせ、頭だけ巨大な2頭身から
+   肩・胴・脚が読める約2.5〜3頭身へ伸ばす。 */
 function chibiSmallBody(cells, p, pal) {
   const hx = Math.round(p.lean);
-  const backX = hx - 5 - Math.round(p.armBack);
+  const backX = hx - 6 - Math.round(p.armBack);
   const lOff = Math.round(p.legF * 2.5);
   const bOff = Math.round(p.legB * 2.5);
   const fLift = Math.abs(p.legF) > 0.4 ? 1 : 0;
   const bLift = Math.abs(p.legB) > 0.4 ? 1 : 0;
-  chibiRect(cells, hx - 3, -6, 6, 3, pal.jacket);   /* torso */
-  chibiRect(cells, hx, -5, 1, 2, pal.accent);       /* zipper */
-  chibiRect(cells, backX, -6, 2, 3, pal.jacket);    /* back arm */
-  chibiRect(cells, backX, -4, 2, 1, pal.accent);    /* glove */
+  chibiRect(cells, hx - 4, -10, 8, 6, pal.jacket);  /* torso */
+  chibiRect(cells, hx - 3, -9, 6, 1, pal.accent);   /* shoulder highlight */
+  chibiRect(cells, hx, -8, 1, 4, pal.accent);       /* zipper */
+  chibiRect(cells, backX, -9, 3, 5, pal.jacket);    /* back arm */
+  chibiRect(cells, backX, -5, 3, 2, pal.accent);    /* glove */
   if (p.punch) {
-    const ext = Math.round(2 + p.armFwd * 3);       /* stretched punch */
-    chibiRect(cells, hx + 3, -6, ext + 2, 2, pal.jacket);
-    chibiRect(cells, hx + 3 + ext, -6, 2, 2, pal.accent);  /* fist */
+    const ext = Math.round(3 + p.armFwd * 4);       /* stretched punch */
+    chibiRect(cells, hx + 4, -9, ext + 2, 3, pal.jacket);
+    chibiRect(cells, hx + 4 + ext, -9, 3, 3, pal.accent);  /* fist */
   } else {
-    chibiRect(cells, hx + 3, -6, 2, 3, pal.jacket); /* front arm */
-    chibiRect(cells, hx + 3, -4, 2, 1, pal.accent); /* glove */
+    chibiRect(cells, hx + 4, -9, 3, 5, pal.jacket); /* front arm */
+    chibiRect(cells, hx + 4, -5, 3, 2, pal.accent); /* glove */
   }
-  chibiRect(cells, hx - 2 + bOff, -3 + bLift, 2, 3 - bLift, pal.pants);
-  chibiRect(cells, hx + lOff, -3 + fLift, 2, 3 - fLift, pal.pants);
-  if (p.kick) chibiRect(cells, hx + 2 + lOff, -3, 3, 2, pal.pants); /* kick leg */
-  chibiRect(cells, hx - 2 + bOff, -1, 2, 1, pal.shoes);
-  chibiRect(cells, hx + lOff, -1, 2, 1, pal.shoes);
+  chibiRect(cells, hx - 3 + bOff, -4 + bLift, 3, 4 - bLift, pal.pants);
+  chibiRect(cells, hx + 1 + lOff, -4 + fLift, 3, 4 - fLift, pal.pants);
+  if (p.kick) chibiRect(cells, hx + 3 + lOff, -4, 5, 3, pal.pants); /* kick leg */
+  chibiRect(cells, hx - 4 + bOff, -1, 4, 1, pal.shoes);
+  chibiRect(cells, hx + 1 + lOff, -1, 4, 1, pal.shoes);
 }
 function buildChibiHero(cells, pose, pal) {
   const p = chibiPose(pose);
   const hx = Math.round(p.lean);
-  chibiHead(cells, hx, -14, 10, 9, i => i < 3 ? pal.hair : pal.face);
-  cells.set(hx + "," + (-15), pal.hair);            /* cowlick */
-  cells.set((hx - 2) + "," + (-14), pal.accent);    /* hair shine */
-  chibiRect(cells, hx - 3, -10, 2, 2, chibiInk);    /* eyes */
-  chibiRect(cells, hx + 2, -10, 2, 2, chibiInk);
-  cells.set(hx + "," + (-7), chibiInk);             /* mouth */
+  /* 青いマスク型ヘッド。髪や肌色をなくし、遠目でも主人公と分かるシルエットへ。 */
+  chibiHead(cells, hx, -19, 10, 9, i => i < 2 ? pal.hair : pal.jacket);
+  chibiRect(cells, hx - 4, -16, 9, 4, pal.face);     /* face plate */
+  chibiRect(cells, hx - 3, -15, 3, 1, pal.accent);  /* eye L */
+  chibiRect(cells, hx + 2, -15, 3, 1, pal.accent);  /* eye R */
+  cells.set((hx - 4) + ",-18", pal.accent);         /* helmet glint */
   chibiSmallBody(cells, p, pal);
 }
 function buildChibiFighter(cells, pose, pal) {
   const p = chibiPose(pose);
   const hx = Math.round(p.lean);
-  chibiHead(cells, hx, -13, 8, 7, i => i < 2 ? pal.hair : pal.face);
-  cells.set((hx - 1) + "," + (-15), pal.hair);      /* spikes */
-  cells.set((hx + 1) + "," + (-15), pal.hair);
-  cells.set(hx + "," + (-16), pal.hair);
-  chibiRect(cells, hx - 5, -12, 2, 4, pal.hair);    /* side hair */
-  chibiRect(cells, hx + 4, -12, 2, 4, pal.hair);
-  chibiRect(cells, hx - 3, -11, 7, 1, pal.accent);  /* headband */
-  chibiRect(cells, hx - 3, -9, 2, 2, chibiInk);     /* eyes */
-  chibiRect(cells, hx + 1, -9, 2, 2, chibiInk);
-  cells.set(hx + "," + (-6), chibiInk);             /* mouth */
+  chibiHead(cells, hx, -18, 9, 8, i => i < 3 ? pal.hair : pal.face);
+  cells.set((hx - 2) + "," + (-19), pal.hair);
+  cells.set((hx + 1) + "," + (-20), pal.hair);
+  cells.set((hx + 3) + "," + (-19), pal.hair);
+  chibiRect(cells, hx - 4, -15, 9, 1, pal.accent);  /* headband */
+  chibiRect(cells, hx - 3, -13, 2, 1, chibiInk);    /* eyes */
+  chibiRect(cells, hx + 2, -13, 2, 1, chibiInk);
   chibiSmallBody(cells, p, pal);
 }
 function buildChibiNinja(cells, pose, pal) {
   const p = chibiPose(pose), hx = Math.round(p.lean);
-  chibiHead(cells, hx, -14, 9, 8, i => i < 2 ? pal.hair : pal.jacket);
-  chibiRect(cells, hx - 4, -11, 9, 2, pal.face);      /* narrow mask slit */
-  chibiRect(cells, hx - 3, -11, 2, 1, pal.accent);   /* red eyes */
-  chibiRect(cells, hx + 2, -11, 2, 1, pal.accent);
-  chibiRect(cells, hx - 5, -13, 2, 3, pal.jacket);   /* hood tails */
+  chibiHead(cells, hx, -19, 9, 9, i => i < 2 ? pal.hair : pal.jacket);
+  chibiRect(cells, hx - 4, -16, 9, 3, pal.face);      /* narrow mask slit */
+  chibiRect(cells, hx - 3, -15, 2, 1, pal.accent);   /* red eyes */
+  chibiRect(cells, hx + 2, -15, 2, 1, pal.accent);
+  chibiRect(cells, hx - 6, -18, 2, 5, pal.jacket);   /* hood tails */
   chibiSmallBody(cells, p, pal);
-  chibiRect(cells, hx - 2, -5, 5, 1, pal.accent);    /* sash */
+  chibiRect(cells, hx - 4, -5, 8, 1, pal.accent);    /* sash */
 }
 function buildChibiRobot(cells, pose, pal) {
   const p = chibiPose(pose);
-  chibiHead(cells, 0, -14, 10, 8, pal.armor);
-  chibiRect(cells, -4, -12, 8, 2, pal.face);
-  chibiRect(cells, -2, -11, 4, 1, pal.accent);       /* visor */
-  chibiRect(cells, -5, -6, 10, 4, pal.armor);
-  chibiRect(cells, -2, -5, 4, 2, pal.accent);        /* chest core */
-  chibiRect(cells, -7, -6, 2, 3, pal.accent);
+  chibiHead(cells, 0, -20, 11, 8, pal.armor);
+  chibiRect(cells, -4, -17, 9, 3, pal.face);
+  chibiRect(cells, -3, -16, 2, 1, pal.accent);       /* eye L */
+  chibiRect(cells, 2, -16, 2, 1, pal.accent);        /* eye R */
+  chibiRect(cells, -6, -12, 12, 7, pal.armor);
+  chibiRect(cells, -2, -10, 4, 3, pal.accent);       /* chest core */
+  chibiRect(cells, -8, -11, 3, 4, pal.accent);       /* shoulder node */
+  chibiRect(cells, 6, -11, 3, 4, pal.accent);
   if (p.punch) {
-    const ext = Math.round(3 + p.armFwd * 2);
-    chibiRect(cells, 5, -5, ext, 2, pal.armor);
-    chibiRect(cells, 5 + ext - 1, -5, 2, 2, pal.accent);
-  } else chibiRect(cells, 5, -6, 2, 4, pal.armor);
-  chibiRect(cells, -7, -5, 2, 4, pal.armor);
+    const ext = Math.round(4 + p.armFwd * 3);
+    chibiRect(cells, 6, -10, ext, 3, pal.armor);
+    chibiRect(cells, 6 + ext - 1, -10, 3, 3, pal.accent);
+  } else chibiRect(cells, 6, -11, 3, 6, pal.armor);
+  chibiRect(cells, -8, -11, 3, 6, pal.armor);
   const lf = Math.round(p.legF * 2), lb = Math.round(p.legB * 2);
-  chibiRect(cells, -4 + lb, -3, 4, 3, pal.armor);
-  chibiRect(cells, 0 + lf, -3, 4, 3, pal.armor);
+  chibiRect(cells, -5 + lb, -5, 5, 5, pal.armor);
+  chibiRect(cells, 1 + lf, -5, 5, 5, pal.armor);
   chibiRect(cells, -4 + lb, -1, 4, 1, pal.shoes);
   chibiRect(cells, 0 + lf, -1, 4, 1, pal.shoes);
 }
 function buildChibiKungFu(cells, pose, pal) {
   const p = chibiPose(pose), hx = Math.round(p.lean);
-  chibiHead(cells, hx, -14, 9, 8, i => i < 2 ? pal.hair : pal.face);
-  chibiRect(cells, hx - 3, -11, 2, 2, chibiInk);
-  chibiRect(cells, hx + 2, -11, 2, 2, chibiInk);
-  chibiRect(cells, hx - 4, -13, 9, 1, pal.accent);   /* headband */
-  cells.set((hx + 5) + ",-13", pal.accent);
-  cells.set((hx + 6) + ",-12", pal.accent);
+  chibiHead(cells, hx, -19, 9, 9, i => i < 3 ? pal.hair : pal.face);
+  chibiRect(cells, hx - 3, -15, 2, 1, chibiInk);
+  chibiRect(cells, hx + 2, -15, 2, 1, chibiInk);
+  chibiRect(cells, hx - 4, -17, 9, 1, pal.accent);   /* headband */
+  cells.set((hx + 5) + ",-17", pal.accent);
+  cells.set((hx + 6) + ",-16", pal.accent);
   chibiSmallBody(cells, p, pal);
-  chibiRect(cells, hx - 3, -4, 7, 1, pal.accent);    /* kung-fu sash */
+  chibiRect(cells, hx - 4, -5, 8, 1, pal.accent);    /* kung-fu sash */
 }
 function buildChibiDrone(cells, pose, pal) {
   const p = chibiPose(pose);
@@ -4458,6 +4523,8 @@ class Game {
       ctx.translate(-W / 2, -H / 2);
     }
     drawTiled(bgFar, worldScroll * 0.12);
+    /* 道路/歩道を建物より先に描く。店舗の下半分や街灯が道路に隠れないようにする。 */
+    drawTiled(bgGround, worldScroll * 0.60 + par * 1.2);
     drawTiled(bgMid, worldScroll * 0.34 + par * 0.7);
     const signOffset = worldScroll * 0.48 + par * 0.7;
     for (const s of neonSigns) {
@@ -4465,7 +4532,6 @@ class Game {
       drawNeonSign(ctx, { ...s, x: s.x - signOffset }, clamp(bright, 0.45, 1));
       drawNeonSign(ctx, { ...s, x: s.x - signOffset + W }, clamp(bright, 0.45, 1));
     }
-    drawTiled(bgGround, worldScroll * 0.60 + par * 1.2);
     ctx.fillStyle = "rgba(40,20,60,0.10)";
     for (const f of fog) {
       ctx.beginPath();
