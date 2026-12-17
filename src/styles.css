@@ -12,6 +12,8 @@
   box-sizing: border-box;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html,
@@ -29,9 +31,10 @@ body {
 #game-shell {
   position: relative;
   width: 100vw;
-  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: #040610;
+  touch-action: none;
 }
 
 #game-canvas {
@@ -53,9 +56,9 @@ body {
 
 .arcade-hud {
   position: absolute;
-  top: 12px;
-  left: 16px;
-  right: 16px;
+  top: max(10px, env(safe-area-inset-top));
+  left: max(14px, env(safe-area-inset-left));
+  right: max(14px, env(safe-area-inset-right));
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -633,9 +636,9 @@ kbd {
 /* Mobile Touch Controls */
 .touch-controls {
   position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: 16px;
+  left: max(16px, env(safe-area-inset-left));
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(14px, env(safe-area-inset-bottom));
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
@@ -644,8 +647,8 @@ kbd {
 }
 
 .stick-zone {
-  width: 126px;
-  height: 126px;
+  width: 122px;
+  height: 122px;
   border-radius: 50%;
   background: rgba(10, 16, 36, 0.45);
   border: 2px solid rgba(0, 242, 255, 0.55);
@@ -657,35 +660,39 @@ kbd {
 }
 
 .stick-knob {
-  width: 52px;
-  height: 52px;
+  width: 50px;
+  height: 50px;
   border-radius: 50%;
   background: radial-gradient(circle at 35% 35%, #66f8ff, #0092cc);
   border: 2px solid #ffffff;
 }
 
 .touch-btn-pad {
-  display: grid;
-  grid-template-columns: repeat(3, 56px);
-  gap: 8px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   pointer-events: auto;
 }
 
 .touch-btn {
-  width: 56px;
-  height: 56px;
+  width: 62px;
+  height: 62px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.65);
-  background: rgba(16, 22, 46, 0.72);
+  border: 2px solid rgba(255, 255, 255, 0.72);
+  background: rgba(16, 22, 46, 0.78);
   color: #ffffff;
   font-weight: 900;
-  font-size: 11px;
+  font-size: 12px;
   touch-action: none;
 }
 
 .touch-btn.btn-atk {
-  background: rgba(255, 46, 151, 0.78);
+  width: 72px;
+  height: 72px;
+  font-size: 14px;
+  background: rgba(255, 46, 151, 0.84);
   border-color: var(--yellow);
+  box-shadow: 0 0 16px rgba(255, 46, 151, 0.5);
 }
 
 .touch-btn.btn-crash {
@@ -724,10 +731,79 @@ kbd {
     grid-template-columns: 1fr;
   }
   .portrait-frame {
-    width: 46px;
-    height: 46px;
+    width: 44px;
+    height: 44px;
   }
   .fighter-name {
-    font-size: 15px;
+    font-size: 14px;
+  }
+  .hud-score {
+    font-size: 13px;
+  }
+  .time-value {
+    font-size: 24px;
+  }
+  .title-card {
+    max-height: 92dvh;
+    overflow-y: auto;
+    padding: 16px 18px;
+    touch-action: pan-y;
+  }
+}
+
+/* Landscape Smartphone Compact Fit */
+@media (max-height: 480px) {
+  .title-card {
+    max-height: 92dvh;
+    overflow-y: auto;
+    padding: 12px 18px;
+    touch-action: pan-y;
+  }
+  .logo-neon {
+    font-size: 30px;
+  }
+  .logo-rumble {
+    font-size: 36px;
+  }
+  .title-tagline {
+    margin: 6px 0 10px;
+    font-size: 11px;
+  }
+  .arcade-btn.primary {
+    padding: 10px 14px;
+    font-size: 14px;
+  }
+  .controls-grid {
+    font-size: 11px;
+    padding: 7px 10px;
+  }
+  .portrait-frame {
+    width: 42px;
+    height: 42px;
+  }
+  .fighter-panel {
+    padding: 4px 8px;
+  }
+  .fighter-name {
+    font-size: 14px;
+  }
+  .hp-bar-outer {
+    height: 13px;
+  }
+  .stick-zone {
+    width: 102px;
+    height: 102px;
+  }
+  .stick-knob {
+    width: 42px;
+    height: 42px;
+  }
+  .touch-btn {
+    width: 54px;
+    height: 54px;
+  }
+  .touch-btn.btn-atk {
+    width: 64px;
+    height: 64px;
   }
 }
