@@ -662,6 +662,21 @@ export class HD2DBeatEmUpEngine {
     const rightBound = (this.lockX ?? this.cameraX) + LOGICAL_W - 46;
     const wantsAttack = snap.attackPressed || snap.attackHeld;
 
+    // Airtight gravity: never allow KAI to remain stuck floating in mid-air in ANY non-jump state!
+    if (
+      p.action !== 'jump' &&
+      p.action !== 'jump_kick' &&
+      p.action !== 'wall_jump' &&
+      (p.y > 0 || p.vy !== 0)
+    ) {
+      p.y += p.vy * dt;
+      p.vy -= GRAVITY * dt;
+      if (p.y <= 0) {
+        p.y = 0;
+        p.vy = 0;
+      }
+    }
+
     // Left-Click Guard: responsive cancel from idle, walk, or attack recovery (when grounded & not hurt/down)
     if (
       snap.guardHeld &&
@@ -728,11 +743,19 @@ export class HD2DBeatEmUpEngine {
     }
 
     // Active action timers
+    const isKatanaSlash =
+      p.action === 'katana_down' ||
+      p.action === 'katana_up' ||
+      p.action === 'katana_horiz1' ||
+      p.action === 'katana_horiz2' ||
+      p.action === 'katana_spin';
+
     if (
       p.action === 'attack1' ||
       p.action === 'attack2' ||
       p.action === 'attack3' ||
       p.action === 'attack4' ||
+      isKatanaSlash ||
       p.action === 'grab_knee' ||
       p.action === 'grab_throw' ||
       p.action === 'uppercut' ||
@@ -745,7 +768,13 @@ export class HD2DBeatEmUpEngine {
 
       // Allow steering facing smoothly between chained hits
       if (
-        (p.action === 'attack1' || p.action === 'attack2' || p.action === 'attack3') &&
+        (p.action === 'attack1' ||
+          p.action === 'attack2' ||
+          p.action === 'attack3' ||
+          p.action === 'katana_down' ||
+          p.action === 'katana_up' ||
+          p.action === 'katana_horiz1' ||
+          p.action === 'katana_horiz2') &&
         p.actionTimer >= p.actionDuration * 0.55
       ) {
         if (snap.moveX > 0.3) p.facing = 1;
@@ -753,13 +782,44 @@ export class HD2DBeatEmUpEngine {
       }
 
       // Active attack hitboxes
-      if (p.action === 'attack1' || p.action === 'attack2' || p.action === 'attack3' || p.action === 'attack4') {
+      if (isKatanaSlash) {
+        const frac = p.actionTimer / p.actionDuration;
+        if (p.action === 'katana_spin') {
+          // 360-degree full-body spinning Nade-giri finisher sweeps ALL around KAI!
+          p.x += p.facing * 120 * dt;
+          if (frac >= 0.14 && frac <= 0.82) {
+            this.checkPlayerHitbox360(215, 86, 40);
+          }
+          if (Math.floor(p.actionTimer * 38) !== Math.floor((p.actionTimer - dt) * 38)) {
+            this.spawnAfterimage('kai_punch', '#00f2ff');
+          }
+        } else {
+          if (frac >= 0.16 && frac <= 0.72) {
+            const isHoriz = p.action === 'katana_horiz1' || p.action === 'katana_horiz2';
+            const reach = isHoriz ? 202 : 184;
+            const dmg = p.action === 'katana_horiz2' ? 28 : 24;
+            this.checkPlayerHitbox(
+              reach,
+              64,
+              dmg,
+              false,
+              p.facing * (isHoriz ? 130 : 85),
+              p.action === 'katana_up' ? 140 : 0
+            );
+          }
+          // Smooth automatic chaining: Down -> Up -> Horiz L->R -> Horiz R->L -> 360° Spin Nade-giri!
+          const chainAt = snap.attackPressed ? 0.54 : 0.8;
+          if (wantsAttack && p.actionTimer >= p.actionDuration * chainAt) {
+            this.startAutoChainAttack(snap.moveX);
+            return;
+          }
+        }
+      } else if (p.action === 'attack1' || p.action === 'attack2' || p.action === 'attack3' || p.action === 'attack4') {
         const frac = p.actionTimer / p.actionDuration;
         if (frac >= 0.16 && frac <= 0.68) {
           const isFinisher = p.action === 'attack4';
-          const isKatana = p.weapon === 'katana';
-          const range = isKatana ? 174 : isFinisher ? 146 : 128;
-          const dmg = isKatana ? (isFinisher ? 36 : 25) : isFinisher ? 26 : p.action === 'attack3' ? 18 : 14;
+          const range = isFinisher ? 146 : 128;
+          const dmg = isFinisher ? 26 : p.action === 'attack3' ? 18 : 14;
           this.checkPlayerHitbox(
             range,
             58,
@@ -769,7 +829,6 @@ export class HD2DBeatEmUpEngine {
             isFinisher ? 440 : 0
           );
         }
-        // Automatic Right-Click Combo Chain! Holding OR tapping right-click chains seamlessly into step 2 -> 3 -> Finisher!
         const chainAt = snap.attackPressed ? 0.52 : 0.82;
         if (wantsAttack && p.action !== 'attack4' && p.actionTimer >= p.actionDuration * chainAt) {
           this.startAutoChainAttack(snap.moveX);
@@ -777,8 +836,7 @@ export class HD2DBeatEmUpEngine {
         }
       } else if (p.action === 'uppercut') {
         if (p.actionTimer < 0.28) {
-          const isKatana = p.weapon === 'katana';
-          this.checkPlayerHitbox(isKatana ? 168 : 138, 64, isKatana ? 36 : 28, true, p.facing * 260, 620);
+          this.checkPlayerHitbox(138, 64, 28, true, p.facing * 260, 620);
         }
         if (Math.floor(p.actionTimer * 35) !== Math.floor((p.actionTimer - dt) * 35)) {
           this.spawnAfterimage('kai_upper', '#00f2ff');
@@ -786,18 +844,17 @@ export class HD2DBeatEmUpEngine {
       } else if (p.action === 'dash') {
         p.x += p.vx * dt;
         const isKatana = p.weapon === 'katana';
-        this.checkPlayerHitbox(isKatana ? 165 : 138, 60, isKatana ? 30 : 22, false, p.facing * 180, 0);
+        this.checkPlayerHitbox(isKatana ? 175 : 138, 60, isKatana ? 30 : 22, false, p.facing * 180, 0);
         if (Math.floor(p.actionTimer * 40) !== Math.floor((p.actionTimer - dt) * 40)) {
           this.spawnAfterimage('kai_kick', '#00f2ff');
         }
-        // Chain straight from Dash Blitz into combo if right-click is still held!
         if (wantsAttack && p.actionTimer >= p.actionDuration * 0.85) {
           this.startAutoChainAttack(snap.moveX);
           return;
         }
       } else if (p.action === 'megacrash') {
         p.x += p.vx * dt;
-        this.checkPlayerHitbox360(175, 74, p.weapon === 'katana' ? 32 : 24);
+        this.checkPlayerHitbox360(175, 74, 24);
         if (Math.floor(p.actionTimer * 35) !== Math.floor((p.actionTimer - dt) * 35)) {
           this.spawnAfterimage('kai_hurricane', '#ff2e97');
         }
@@ -806,19 +863,10 @@ export class HD2DBeatEmUpEngine {
         p.vx *= Math.pow(0.08, dt);
       }
 
-      // Gravity during airborne uppercut or knockdown
-      if (p.y > 0 || p.vy !== 0) {
-        p.y += p.vy * dt;
-        p.vy -= GRAVITY * dt;
-        if (p.y <= 0) {
-          p.y = 0;
-          p.vy = 0;
-        }
-      }
-
       p.x = Math.max(leftBound, Math.min(rightBound, p.x));
 
-      if (p.actionTimer >= p.actionDuration) {
+      const landedOrGrounded = p.action !== 'uppercut' || p.y <= 0;
+      if (p.actionTimer >= p.actionDuration && landedOrGrounded) {
         if (p.action === 'grab_knee') {
           const target = this.enemies.find((e) => e.id === p.grabTargetId && !e.dead);
           if (target) {
@@ -953,6 +1001,100 @@ export class HD2DBeatEmUpEngine {
 
   private startAutoChainAttack(moveX: number) {
     const p = this.player;
+
+    // === 5-STAGE SAMURAI KATANA DANCE AUTO-COMBO ===
+    // Downward Cleave -> Rising Slash -> Horiz L->R -> Horiz R->L -> 360° Full-Body Spin Nade-giri!
+    if (p.weapon === 'katana') {
+      p.comboStep = p.comboWindow > 0 ? (p.comboStep % 5) + 1 : 1;
+      p.comboWindow = 0.65;
+      p.hitIds.clear();
+      p.actionTimer = 0;
+
+      const dScale = this.getDepthScale(p.z);
+      if (p.comboStep === 1) {
+        p.action = 'katana_down';
+        p.actionDuration = 0.21;
+        p.x += p.facing * 12;
+        this.sound.play('katana');
+        this.slashes.push({
+          kind: 'down',
+          x: p.x + p.facing * 72 * dScale,
+          y: p.z - 132 * dScale,
+          facing: p.facing,
+          color: '#00f2ff',
+          radius: 125 * dScale,
+          life: 0.2,
+          maxLife: 0.2,
+        });
+      } else if (p.comboStep === 2) {
+        p.action = 'katana_up';
+        p.actionDuration = 0.21;
+        p.x += p.facing * 12;
+        this.sound.play('katana');
+        this.slashes.push({
+          kind: 'up',
+          x: p.x + p.facing * 74 * dScale,
+          y: p.z - 135 * dScale,
+          facing: p.facing,
+          color: '#5cf8ff',
+          radius: 128 * dScale,
+          life: 0.2,
+          maxLife: 0.2,
+        });
+      } else if (p.comboStep === 3) {
+        p.action = 'katana_horiz1';
+        p.actionDuration = 0.22;
+        p.x += p.facing * 16;
+        this.sound.play('katana');
+        this.slashes.push({
+          kind: 'horiz_r',
+          x: p.x + p.facing * 92 * dScale,
+          y: p.z - 132 * dScale,
+          facing: p.facing,
+          color: '#00f2ff',
+          radius: 155 * dScale,
+          life: 0.2,
+          maxLife: 0.2,
+        });
+      } else if (p.comboStep === 4) {
+        p.action = 'katana_horiz2';
+        p.actionDuration = 0.23;
+        p.x += p.facing * 16;
+        this.sound.play('katana');
+        this.slashes.push({
+          kind: 'horiz_l',
+          x: p.x + p.facing * 92 * dScale,
+          y: p.z - 122 * dScale,
+          facing: p.facing,
+          color: '#ff2e97',
+          radius: 162 * dScale,
+          life: 0.22,
+          maxLife: 0.22,
+        });
+      } else {
+        // Step 5: Full-Body 360° Spinning Nade-Giri (撫で斬り)!
+        p.action = 'katana_spin';
+        p.actionDuration = 0.44;
+        p.invulnTimer = 0.44;
+        p.x += p.facing * 20;
+        this.sound.play('katana');
+        this.sound.play('megacrash');
+        this.triggerShake(0.2, 9);
+        this.spawnPopup(p.x, p.z - 225, '撫で斬り! NADE-GIRI!', '#00f2ff', 1.25);
+        this.slashes.push({
+          kind: 'spin360',
+          x: p.x,
+          y: p.z - 125 * dScale,
+          facing: p.facing,
+          color: '#ff2e97',
+          radius: 205 * dScale,
+          life: 0.36,
+          maxLife: 0.36,
+        });
+      }
+      return;
+    }
+
     // Smart gap-closer: if starting fresh while moving toward a mid-range enemy, auto-Blitz!
     if (p.comboStep === 0 && Math.abs(moveX) > 0.35 && this.hasMidRangeEnemyAhead()) {
       p.action = 'dash';
@@ -977,7 +1119,6 @@ export class HD2DBeatEmUpEngine {
     if (p.comboStep === 4) {
       const nearby = this.countNearbyEnemies(190, 75);
       if (nearby >= 2) {
-        // Surrounded! Automatically unleash Hurricane Tornado Crash to clear the crowd!
         p.action = 'megacrash';
         p.actionDuration = 0.44;
         p.invulnTimer = 0.46;
@@ -991,7 +1132,6 @@ export class HD2DBeatEmUpEngine {
 
       p.finisherToggle = (p.finisherToggle + 1) % 2;
       if (p.finisherToggle === 1) {
-        // Auto Dragon Uppercut finisher!
         p.action = 'uppercut';
         p.actionDuration = 0.42;
         p.vy = 640;
@@ -999,17 +1139,6 @@ export class HD2DBeatEmUpEngine {
         p.invulnTimer = 0.2;
         this.sound.play('uppercut');
         this.spawnPopup(p.x, p.z - 220, 'DRAGON UPPER!', '#ff9d2e', 1.05);
-        if (p.weapon === 'katana') {
-          this.slashes.push({
-            x: p.x + p.facing * 68,
-            y: p.z - 155,
-            facing: p.facing,
-            color: '#ff2e97',
-            radius: 120,
-            life: 0.18,
-            maxLife: 0.18,
-          });
-        }
         return;
       }
     }
@@ -1018,19 +1147,7 @@ export class HD2DBeatEmUpEngine {
     p.actionDuration = durations[p.comboStep - 1];
     p.action = `attack${p.comboStep}` as PlayerEntity['action'];
     p.x += p.facing * (p.comboStep === 4 ? 18 : 8);
-
-    if (p.weapon === 'katana') {
-      this.sound.play('katana');
-      this.slashes.push({
-        x: p.x + p.facing * 72,
-        y: p.z - 135,
-        facing: p.facing,
-        color: p.comboStep === 4 ? '#ff2e97' : '#00f2ff',
-        radius: p.comboStep === 4 ? 115 : 88,
-        life: 0.16,
-        maxLife: 0.16,
-      });
-    } else if (p.comboStep >= 3) {
+    if (p.comboStep >= 3) {
       this.sound.play('dash');
     }
   }
@@ -1139,27 +1256,39 @@ export class HD2DBeatEmUpEngine {
 
   private checkPlayerHitbox360(radiusX: number, reachZ: number, damage: number) {
     const p = this.player;
+    const isKatanaSpin = p.action === 'katana_spin';
+    let landedAny = false;
     for (const e of this.enemies) {
       if (e.dead || e.invulnTimer > 0 || e.action === 'knockdown' || p.hitIds.has(e.id)) continue;
       const dx = e.x - p.x;
       const dz = Math.abs(e.z - p.z);
       if (Math.abs(dx) <= radiusX && dz <= reachZ) {
         p.hitIds.add(e.id);
+        landedAny = true;
         const dir = dx >= 0 ? 1 : -1;
-        this.applyDamageToEnemy(e, damage, true, dir * 520, 420, 'CRASH!');
+        this.applyDamageToEnemy(e, damage, true, dir * 560, 440, isKatanaSpin ? 'SLASH!' : 'CRASH!');
       }
     }
     for (const prop of this.props) {
       if (prop.broken || p.hitIds.has(prop.id)) continue;
       if (Math.abs(prop.x - p.x) <= radiusX && Math.abs(prop.z - p.z) <= reachZ) {
         p.hitIds.add(prop.id);
+        landedAny = true;
         this.hitProp(prop, damage);
       }
     }
     if (this.bonusCar && !this.bonusCar.destroyed && !p.hitIds.has(-999)) {
       if (Math.abs(this.bonusCar.x - p.x) <= 290 && Math.abs(this.bonusCar.z - p.z) <= 78) {
         p.hitIds.add(-999);
+        landedAny = true;
         this.hitBonusCar(damage + 8, this.bonusCar.x, this.bonusCar.z - 125);
+      }
+    }
+    if (landedAny && isKatanaSpin && p.weapon === 'katana') {
+      p.weaponHits--;
+      if (p.weaponHits <= 0) {
+        p.weapon = 'none';
+        this.spawnPopup(p.x, p.z - 220, 'KATANA BROKE!', '#ff6a2b', 0.95);
       }
     }
   }
@@ -1325,6 +1454,14 @@ export class HD2DBeatEmUpEngine {
       }
 
       if (e.action === 'hurt' || e.action === 'getup') {
+        if (e.y > 0 || e.vy !== 0) {
+          e.y += e.vy * dt;
+          e.vy -= GRAVITY * dt;
+          if (e.y <= 0) {
+            e.y = 0;
+            e.vy = 0;
+          }
+        }
         e.x += e.vx * dt;
         e.vx *= Math.pow(0.06, dt);
         e.x = Math.max(leftWall, Math.min(rightWall, e.x));
@@ -1349,6 +1486,7 @@ export class HD2DBeatEmUpEngine {
           if (e.isBoss) {
             this.sound.play('katana');
             this.slashes.push({
+              kind: 'boss',
               x: e.x + e.facing * 85,
               y: e.z - 145,
               facing: e.facing,
@@ -1834,7 +1972,7 @@ export class HD2DBeatEmUpEngine {
         } else if (item.kind === 'katana') {
           const alreadyHad = p.weapon === 'katana';
           p.weapon = 'katana';
-          p.weaponHits = alreadyHad ? Math.min(30, p.weaponHits + 12) : 16;
+          p.weaponHits = alreadyHad ? Math.min(40, p.weaponHits + 16) : 24;
           p.weaponDropHits = 0;
           if (alreadyHad) this.addScore(1000);
           this.spawnPopup(
@@ -2262,8 +2400,14 @@ export class HD2DBeatEmUpEngine {
     if (!this.assets) return;
     const p = this.player;
 
-    // Blink during post-hit invulnerability
-    if (p.invulnTimer > 0 && p.action !== 'megacrash' && p.action !== 'dash' && p.action !== 'uppercut') {
+    // Blink during post-hit invulnerability (never blink during active specials / katana spin!)
+    if (
+      p.invulnTimer > 0 &&
+      p.action !== 'megacrash' &&
+      p.action !== 'katana_spin' &&
+      p.action !== 'dash' &&
+      p.action !== 'uppercut'
+    ) {
       if (Math.floor(this.worldTime * 22) % 2 === 0) return;
     }
 
@@ -2301,6 +2445,39 @@ export class HD2DBeatEmUpEngine {
       sx = 1.09;
       sy = 0.98;
       height = Math.round(258 * dScale);
+    } else if (p.action === 'katana_down') {
+      const f = Math.min(1, p.actionTimer / Math.max(0.01, p.actionDuration));
+      sx = 1.08;
+      sy = 0.96;
+      rot = -0.14 + f * 0.28; // Overhead lunge down!
+    } else if (p.action === 'katana_up') {
+      const f = Math.min(1, p.actionTimer / Math.max(0.01, p.actionDuration));
+      sx = 1.06;
+      sy = 1.04;
+      rot = 0.16 - f * 0.3; // Low-to-high rising slash!
+    } else if (p.action === 'katana_horiz1' || p.action === 'katana_horiz2') {
+      sx = 1.12;
+      sy = 0.94;
+      rot = p.action === 'katana_horiz1' ? 0.1 : -0.06;
+    } else if (p.action === 'katana_spin') {
+      // Full 360° body spin for Nade-Giri (撫で斬り)!
+      const f = Math.min(1, p.actionTimer / Math.max(0.01, p.actionDuration));
+      const spinCos = Math.cos(f * Math.PI * 2);
+      const spinSign: 1 | -1 = spinCos >= 0 ? 1 : -1;
+      const bodySquashX = Math.max(0.32, Math.abs(spinCos));
+      this.drawSpriteAnchored(
+        ctx,
+        img,
+        p.x,
+        p.z - p.y - 12,
+        Math.round(256 * dScale),
+        (p.facing * spinSign) as 1 | -1,
+        bodySquashX * 1.08,
+        0.96,
+        0.08 * spinSign
+      );
+      this.drawKatanaInHand(ctx, p, dScale, f, (p.facing * spinSign) as 1 | -1);
+      return;
     } else if (p.action === 'megacrash') {
       const spinFlip = Math.floor(p.actionTimer * 18) % 2 === 0 ? 1 : -1;
       this.drawSpriteAnchored(
@@ -2325,35 +2502,134 @@ export class HD2DBeatEmUpEngine {
 
     this.drawSpriteAnchored(ctx, img, p.x, p.z - p.y - bobY, height, p.facing, sx, sy, rot);
 
-    // Draw gleaming Plasma Katana in KAI's hand when equipped (tucked during guard)!
+    // Draw gleaming Plasma Katana gripped in KAI's orange-gloved hand!
     if (p.weapon === 'katana' && p.action !== 'down' && p.action !== 'hurt' && p.action !== 'guard') {
-      ctx.save();
-      ctx.translate(p.x + p.facing * 42, p.z - p.y - 135);
-      ctx.scale(p.facing, 1);
-      const isSwinging = p.action.startsWith('attack');
-      ctx.rotate(isSwinging ? 0.35 : -0.75);
-      ctx.shadowColor = '#00f2ff';
-      ctx.shadowBlur = 14;
-      // Hilt
-      ctx.fillStyle = '#1b1d2b';
-      ctx.fillRect(-20, -4, 22, 8);
-      ctx.fillStyle = '#ffd047';
-      ctx.fillRect(0, -10, 5, 20);
-      // Glowing cyan blade
-      const bladeGrad = ctx.createLinearGradient(5, 0, 108, 0);
-      bladeGrad.addColorStop(0, '#ffffff');
-      bladeGrad.addColorStop(0.5, '#00f2ff');
-      bladeGrad.addColorStop(1, '#7cf7ff');
-      ctx.fillStyle = bladeGrad;
-      ctx.beginPath();
-      ctx.moveTo(5, -4);
-      ctx.lineTo(106, -2);
-      ctx.lineTo(116, 2);
-      ctx.lineTo(5, 4);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
+      const f = p.actionDuration > 0 ? Math.min(1, p.actionTimer / p.actionDuration) : 0;
+      this.drawKatanaInHand(ctx, p, dScale, f, p.facing);
     }
+  }
+
+  private drawKatanaInHand(
+    ctx: CanvasRenderingContext2D,
+    p: PlayerEntity,
+    dScale: number,
+    frac: number,
+    drawFacing: 1 | -1
+  ) {
+    // Anchor directly onto KAI's actual lead orange-gloved fist per pose!
+    let handOffX = 48;
+    let handOffY = 172;
+    let angle = -0.68;
+    let bladeLen = 132;
+    let edgeColor = '#00f2ff';
+    let hotGlow = false;
+
+    if (p.action === 'walk') {
+      handOffX = 42;
+      handOffY = 156;
+      angle = -0.45 + Math.sin(p.animTime * 15) * 0.14;
+    } else if (p.action === 'katana_down') {
+      // Gripped in kai_punch extended fist: overhead cleave down!
+      handOffX = 86;
+      handOffY = 160;
+      angle = -1.65 + frac * 2.75;
+      bladeLen = 154;
+      hotGlow = true;
+    } else if (p.action === 'katana_up') {
+      // Gripped directly in kai_upper's raised fist: low-to-high rising slash!
+      handOffX = 24;
+      handOffY = 198 + frac * 22;
+      angle = 0.7 - frac * 2.3;
+      bladeLen = 152;
+      edgeColor = '#5cf8ff';
+      hotGlow = true;
+    } else if (p.action === 'katana_horiz1') {
+      // Gripped in kai_punch extended fist: wide horizontal sweep L -> R
+      handOffX = 88;
+      handOffY = 158;
+      angle = -0.45 + frac * 0.78;
+      bladeLen = 168;
+      hotGlow = true;
+    } else if (p.action === 'katana_horiz2') {
+      // Gripped in kai_punch extended fist: reverse horizontal return slash R -> L
+      handOffX = 88;
+      handOffY = 155;
+      angle = 0.42 - frac * 0.92;
+      bladeLen = 168;
+      edgeColor = '#ff2e97';
+      hotGlow = true;
+    } else if (p.action === 'katana_spin') {
+      // Gripped straight out in kai_punch sword-arm while spinning 360°!
+      const spinCos = Math.cos(frac * Math.PI * 2);
+      const squash = Math.max(0.32, Math.abs(spinCos));
+      handOffX = 86 * squash;
+      handOffY = 156;
+      angle = 0.05;
+      bladeLen = 185;
+      edgeColor = '#ff2e97';
+      hotGlow = true;
+    } else if (p.action === 'dash') {
+      handOffX = 58;
+      handOffY = 158;
+      angle = 0.12;
+      bladeLen = 145;
+      hotGlow = true;
+    }
+
+    ctx.save();
+    ctx.translate(p.x + drawFacing * handOffX * dScale, p.z - p.y - handOffY * dScale);
+    ctx.scale(drawFacing * dScale, dScale);
+    ctx.rotate(angle);
+
+    // Katana tsuka (wrapped hilt) + golden tsuba guard
+    ctx.fillStyle = '#181a28';
+    ctx.fillRect(-30, -4.5, 32, 9);
+    ctx.strokeStyle = '#ff5436';
+    ctx.lineWidth = 1.5;
+    for (let k = -26; k <= -6; k += 6) {
+      ctx.beginPath();
+      ctx.moveTo(k, -4);
+      ctx.lineTo(k + 4, 4);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#ffd047';
+    ctx.fillRect(0, -11, 6, 22);
+
+    // Curved glowing samurai plasma katana blade (like Boss Kage-Maru!)
+    ctx.shadowColor = edgeColor;
+    ctx.shadowBlur = hotGlow ? 24 : 14;
+    const bladeGrad = ctx.createLinearGradient(6, 0, bladeLen, 0);
+    bladeGrad.addColorStop(0, '#ffffff');
+    bladeGrad.addColorStop(0.45, edgeColor);
+    bladeGrad.addColorStop(1, '#ffffff');
+    ctx.fillStyle = bladeGrad;
+    ctx.beginPath();
+    ctx.moveTo(6, -5);
+    ctx.quadraticCurveTo(bladeLen * 0.55, -8, bladeLen, -3);
+    ctx.lineTo(bladeLen + 14, 2);
+    ctx.quadraticCurveTo(bladeLen * 0.55, 2, 6, 4);
+    ctx.closePath();
+    ctx.fill();
+
+    // Inner razor-white core edge
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(8, -2);
+    ctx.quadraticCurveTo(bladeLen * 0.55, -4, bladeLen + 8, 1);
+    ctx.stroke();
+
+    // Orange-gloved grip fingers wrapping around the hilt so KAI visibly holds it!
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#e05322';
+    ctx.strokeStyle = '#11131d';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-14, -6, 15, 12, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
   }
 
   private resolvePlayerSprite(p: PlayerEntity): SpriteKey {
@@ -2364,6 +2640,13 @@ export class HD2DBeatEmUpEngine {
         return Math.floor(p.animTime * 9) % 2 === 0 ? 'kai_walk' : 'kai_idle';
       case 'attack1':
       case 'attack2':
+      case 'katana_down':
+      case 'katana_horiz1':
+      case 'katana_horiz2':
+        return 'kai_punch';
+      case 'katana_up':
+        return 'kai_upper';
+      case 'katana_spin':
         return 'kai_punch';
       case 'attack3':
       case 'attack4':
@@ -2622,25 +2905,79 @@ export class HD2DBeatEmUpEngine {
       ctx.restore();
     }
 
-    // Katana / Boss Slash Arcs
+    // Katana / Boss Slash Arcs (Directional vertical, horizontal, X-cross & 360° Spinning Nade-Giri!)
     for (const sl of this.slashes) {
-      const t = sl.life / sl.maxLife;
+      const t = Math.max(0, sl.life / sl.maxLife);
+      const progress = 1 - t;
       ctx.save();
       ctx.translate(sl.x, sl.y);
       ctx.scale(sl.facing, 1);
-      ctx.globalAlpha = t;
-      ctx.strokeStyle = sl.color;
-      ctx.lineWidth = 14 * t;
+      ctx.globalAlpha = Math.min(1, t * 1.35);
       ctx.shadowColor = sl.color;
-      ctx.shadowBlur = 20;
-      ctx.beginPath();
-      ctx.arc(-20, 0, sl.radius, -1.1, 1.0);
-      ctx.stroke();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 5 * t;
-      ctx.beginPath();
-      ctx.arc(-20, 0, sl.radius - 4, -1.0, 0.9);
-      ctx.stroke();
+      ctx.shadowBlur = 24;
+
+      if (sl.kind === 'spin360') {
+        // Massive 360° Full-Moon Spinning Nade-Giri Cyclone Ring!
+        const sweepStart = -Math.PI + progress * Math.PI * 2.2;
+        const sweepEnd = sweepStart + Math.PI * 1.75;
+        ctx.scale(1, 0.36); // Perspective-flattened 360° horizontal sword ring!
+        ctx.strokeStyle = sl.color;
+        ctx.lineWidth = 34 * t;
+        ctx.beginPath();
+        ctx.arc(0, 0, sl.radius, sweepStart, sweepEnd);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#00f2ff';
+        ctx.lineWidth = 18 * t;
+        ctx.beginPath();
+        ctx.arc(0, 0, sl.radius - 10, sweepStart - 0.5, sweepEnd + 0.35);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 8 * t;
+        ctx.beginPath();
+        ctx.arc(0, 0, sl.radius - 4, sweepStart, sweepEnd);
+        ctx.stroke();
+      } else if (sl.kind === 'horiz_r' || sl.kind === 'horiz_l') {
+        // Blazing wide horizontal blade wave (L->R or reverse R->L!)
+        const rev = sl.kind === 'horiz_l' ? -1 : 1;
+        ctx.scale(1, 0.32);
+        ctx.strokeStyle = sl.color;
+        ctx.lineWidth = 28 * t;
+        ctx.beginPath();
+        ctx.arc(-40 * rev, 0, sl.radius, rev > 0 ? -0.95 : Math.PI - 0.95, rev > 0 ? 0.95 : Math.PI + 0.95);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 9 * t;
+        ctx.beginPath();
+        ctx.arc(-40 * rev, 0, sl.radius - 6, rev > 0 ? -0.85 : Math.PI - 0.85, rev > 0 ? 0.85 : Math.PI + 0.85);
+        ctx.stroke();
+      } else if (sl.kind === 'down' || sl.kind === 'up') {
+        // Tall vertical overhead cleave / rising slash crescent!
+        const isUp = sl.kind === 'up';
+        ctx.strokeStyle = sl.color;
+        ctx.lineWidth = 22 * t;
+        ctx.beginPath();
+        ctx.arc(-28, 0, sl.radius, isUp ? -1.35 : -1.5, isUp ? 1.45 : 1.35);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 7 * t;
+        ctx.beginPath();
+        ctx.arc(-24, 0, sl.radius - 5, isUp ? -1.25 : -1.35, isUp ? 1.3 : 1.25);
+        ctx.stroke();
+      } else {
+        // Boss Kage-Maru twin crimson slash
+        ctx.strokeStyle = sl.color;
+        ctx.lineWidth = 16 * t;
+        ctx.beginPath();
+        ctx.arc(-20, 0, sl.radius, -1.1, 1.0);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 5 * t;
+        ctx.beginPath();
+        ctx.arc(-20, 0, sl.radius - 4, -1.0, 0.9);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 

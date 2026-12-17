@@ -23,6 +23,11 @@ export type PlayerAction =
   | 'attack2'
   | 'attack3'
   | 'attack4'
+  | 'katana_down'
+  | 'katana_up'
+  | 'katana_horiz1'
+  | 'katana_horiz2'
+  | 'katana_spin'
   | 'jump'
   | 'jump_kick'
   | 'wall_jump'
@@ -202,7 +207,10 @@ export interface HitBurst {
   angle: number;
 }
 
+export type SlashKind = 'down' | 'up' | 'horiz_r' | 'horiz_l' | 'spin360' | 'boss';
+
 export interface SlashArc {
+  kind: SlashKind;
   x: number;
   y: number;
   facing: 1 | -1;

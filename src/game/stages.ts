@@ -116,7 +116,7 @@ export const STAGES: StageConfig[] = [
     worldLength: 2650,
     timeLimit: 99,
     // Exact flat steel diamond-plate floor in front of the subway seats (measured on stage2.webp)
-    zMin: 526,
+    zMin: 534,
     zMax: 690,
     hasRain: false,
     isSubway: true,
