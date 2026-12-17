@@ -9,6 +9,8 @@ export type SfxKind =
   | 'dash'
   | 'jump'
   | 'megacrash'
+  | 'guard_block'
+  | 'just_guard'
   | 'player_hit'
   | 'prop_break'
   | 'car_hit'
@@ -287,6 +289,18 @@ export class SoundEngine {
         this.tone(now, 240, 920, 0.26, 'sawtooth', 0.42, dest);
         this.tone(now + 0.06, 480, 180, 0.28, 'square', 0.28, dest);
         this.playNoise(now, 0.26, 0.32, 1400, dest);
+        break;
+      }
+      case 'guard_block': {
+        this.tone(now, 740, 380, 0.09, 'square', 0.28, dest);
+        this.playNoise(now, 0.05, 0.18, 2600, dest);
+        break;
+      }
+      case 'just_guard': {
+        this.tone(now, 1860, 1320, 0.28, 'triangle', 0.38, dest);
+        this.tone(now, 2790, 2240, 0.22, 'sine', 0.3, dest);
+        this.tone(now, 140, 42, 0.22, 'sine', 0.44, dest);
+        this.playNoise(now, 0.06, 0.22, 3600, dest);
         break;
       }
       case 'player_hit': {

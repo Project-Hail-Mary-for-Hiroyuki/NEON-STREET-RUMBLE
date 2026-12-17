@@ -207,6 +207,8 @@ export class HD2DBeatEmUpEngine {
       animTime: 0,
       flashTimer: 0,
       wallJumpUsed: false,
+      guardTime: 0,
+      finisherToggle: 0,
     };
   }
 
@@ -301,9 +303,9 @@ export class HD2DBeatEmUpEngine {
     this.stageClearDelay = 0;
     this.stageTimer = this.stage.timeLimit;
 
-    // Position KAI at stage entrance, recover 35 HP between stages
+    // Position KAI firmly on the flat street/subway floor, recover 35 HP between stages
     this.player.x = this.stage.isBonusCar ? 250 : 210;
-    this.player.z = 595;
+    this.player.z = Math.round((this.stage.zMin + this.stage.zMax) * 0.5);
     this.player.y = 0;
     this.player.vx = 0;
     this.player.vz = 0;
@@ -312,6 +314,7 @@ export class HD2DBeatEmUpEngine {
     this.player.action = 'idle';
     this.player.actionTimer = 0;
     this.player.grabTargetId = null;
+    this.player.guardTime = 0;
     this.player.invulnTimer = 1.2;
     this.player.hp = Math.min(this.player.maxHp, this.player.hp + 35);
 
@@ -331,7 +334,7 @@ export class HD2DBeatEmUpEngine {
     if (this.stage.isBonusCar) {
       this.bonusCar = {
         x: 690,
-        z: 590,
+        z: 632,
         hp: 360,
         maxHp: 360,
         hitFlash: 0,
@@ -409,7 +412,7 @@ export class HD2DBeatEmUpEngine {
 
     if (this.phase === 'continue') {
       this.continueTimer -= dt;
-      if (snap.attack || snap.jump) {
+      if (snap.attackPressed || snap.jump) {
         this.useContinue();
         return;
       }
@@ -428,7 +431,7 @@ export class HD2DBeatEmUpEngine {
     if (this.phase === 'stage_clear') {
       this.stageClearDelay -= dt;
       this.updateEffects(dt);
-      if (this.stageClearDelay <= 0 || snap.attack || snap.jump) {
+      if (this.stageClearDelay <= 0 || snap.attackPressed || snap.jump) {
         this.advanceNextStage();
       }
       this.hudEmitAccum += dt;
@@ -607,6 +610,34 @@ export class HD2DBeatEmUpEngine {
 
   // --- Player Combat & Final Fight Guy Mechanics ---
 
+  private getDepthScale(z: number): number {
+    const span = Math.max(1, this.stage.zMax - this.stage.zMin);
+    const t = Math.max(0, Math.min(1, (z - this.stage.zMin) / span));
+    return 0.88 + t * 0.16;
+  }
+
+  private countNearbyEnemies(radiusX: number, radiusZ: number): number {
+    let count = 0;
+    for (const e of this.enemies) {
+      if (e.dead || e.action === 'knockdown' || e.action === 'thrown') continue;
+      if (Math.abs(e.x - this.player.x) <= radiusX && Math.abs(e.z - this.player.z) <= radiusZ) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  private hasMidRangeEnemyAhead(): boolean {
+    const p = this.player;
+    for (const e of this.enemies) {
+      if (e.dead || e.action === 'knockdown' || e.action === 'thrown') continue;
+      const dx = (e.x - p.x) * p.facing;
+      const dz = Math.abs(e.z - p.z);
+      if (dx >= 150 && dx <= 315 && dz <= 68) return true;
+    }
+    return false;
+  }
+
   private updatePlayer(dt: number, snap: ReturnType<InputManager['sample']>) {
     const p = this.player;
     p.animTime += dt;
@@ -623,66 +654,61 @@ export class HD2DBeatEmUpEngine {
 
     const leftBound = (this.lockX ?? this.cameraX) + 46;
     const rightBound = (this.lockX ?? this.cameraX) + LOGICAL_W - 46;
+    const wantsAttack = snap.attackPressed || snap.attackHeld;
 
-    // Mega Crash trigger (Space / Shift / U OR simultaneous Attack+Jump like real Final Fight!)
-    const wantsMegaCrash = snap.parry || snap.overdrive || (snap.attack && snap.jump);
+    // Left-Click Guard: responsive cancel from idle, walk, or attack recovery (when grounded & not hurt/down)
     if (
-      wantsMegaCrash &&
-      p.action !== 'megacrash' &&
+      snap.guardHeld &&
+      p.y <= 2 &&
+      p.action !== 'hurt' &&
       p.action !== 'down' &&
-      p.y < 140
+      p.action !== 'megacrash' &&
+      p.action !== 'uppercut'
     ) {
       this.releaseGrab();
-      p.action = 'megacrash';
-      p.actionTimer = 0;
-      p.actionDuration = 0.48;
-      p.invulnTimer = 0.56;
-      p.hitIds.clear();
-      p.vx = p.facing * 95;
-      p.vz = 0;
-      this.sound.play('megacrash');
-      this.spawnPopup(p.x, p.z - 220, 'MEGA CRASH!', '#00f2ff', 1.25);
-      // Costs 10 HP unless at <= 10 HP (leaves at least 1 HP, authentic Final Fight rule!)
-      if (p.hp > 10) {
-        p.hp -= 10;
-      } else if (p.hp > 1) {
-        p.hp = 1;
+      if (p.action !== 'guard') {
+        p.action = 'guard';
+        p.guardTime = 0;
+        p.vx = 0;
+        p.vz = 0;
+      } else {
+        p.guardTime += dt;
       }
-      this.triggerShake(0.2, 8);
+      if (snap.moveX > 0.25) p.facing = 1;
+      else if (snap.moveX < -0.25) p.facing = -1;
       return;
+    } else if (p.action === 'guard') {
+      p.action = 'idle';
+      p.guardTime = 0;
     }
 
-    // Grab Hold State (Auto-grapple!)
+    // Grab Hold State (Auto-grapple! Right-click press OR hold chains Knee x2 -> Shoulder Throw!)
     if (p.action === 'grab_hold') {
       const target = this.enemies.find((e) => e.id === p.grabTargetId && !e.dead);
       if (!target) {
         this.releaseGrab();
       } else {
         p.grabTimer -= dt;
-        target.x = p.x + p.facing * 76;
+        target.x = p.x + p.facing * 74;
         target.z = p.z + 1;
         target.facing = (p.facing === 1 ? -1 : 1) as 1 | -1;
         target.action = 'grabbed';
 
         if (p.grabTimer <= 0) {
           this.releaseGrab();
-        } else if (snap.attack) {
-          const holdingDir =
-            (snap.moveX < -0.35 && p.facing === 1) ||
-            (snap.moveX > 0.35 && p.facing === -1) ||
-            Math.abs(snap.moveX) > 0.5;
-          if (holdingDir || p.grabKneesLeft <= 0) {
-            // Shoulder Throw! Throw opposite or in held direction!
+        } else if (wantsAttack) {
+          const holdingOpposite =
+            (snap.moveX < -0.35 && p.facing === 1) || (snap.moveX > 0.35 && p.facing === -1);
+          if (holdingOpposite || p.grabKneesLeft <= 0) {
             const throwDir: 1 | -1 =
               snap.moveX < -0.35 ? -1 : snap.moveX > 0.35 ? 1 : (p.facing === 1 ? -1 : 1);
             this.executeShoulderThrow(target, throwDir);
           } else {
-            // Grapple Knee Strike!
             p.grabKneesLeft--;
             p.grabTimer = 1.1;
             p.action = 'grab_knee';
             p.actionTimer = 0;
-            p.actionDuration = 0.22;
+            p.actionDuration = 0.2;
             this.sound.play('knee');
             this.applyDamageToEnemy(target, 16, false, p.facing * 20, 0, 'KNEE!');
             this.hitstopTimer = 0.045;
@@ -711,38 +737,61 @@ export class HD2DBeatEmUpEngine {
     ) {
       p.actionTimer += dt;
 
+      // Allow steering facing smoothly between chained hits
+      if (
+        (p.action === 'attack1' || p.action === 'attack2' || p.action === 'attack3') &&
+        p.actionTimer >= p.actionDuration * 0.55
+      ) {
+        if (snap.moveX > 0.3) p.facing = 1;
+        else if (snap.moveX < -0.3) p.facing = -1;
+      }
+
       // Active attack hitboxes
       if (p.action === 'attack1' || p.action === 'attack2' || p.action === 'attack3' || p.action === 'attack4') {
         const frac = p.actionTimer / p.actionDuration;
-        if (frac >= 0.18 && frac <= 0.68) {
+        if (frac >= 0.16 && frac <= 0.68) {
           const isFinisher = p.action === 'attack4';
           const isKatana = p.weapon === 'katana';
-          const range = isKatana ? 168 : isFinisher ? 142 : 126;
-          const dmg = isKatana ? (isFinisher ? 34 : 24) : isFinisher ? 26 : p.action === 'attack3' ? 18 : 13;
-          this.checkPlayerHitbox(range, 56, dmg, isFinisher, isFinisher ? p.facing * 520 : p.facing * 95, isFinisher ? 440 : 0);
+          const range = isKatana ? 174 : isFinisher ? 146 : 128;
+          const dmg = isKatana ? (isFinisher ? 36 : 25) : isFinisher ? 26 : p.action === 'attack3' ? 18 : 14;
+          this.checkPlayerHitbox(
+            range,
+            58,
+            dmg,
+            isFinisher,
+            isFinisher ? p.facing * 520 : p.facing * 95,
+            isFinisher ? 440 : 0
+          );
         }
-        // Allow quick combo chain cancel near end of strike
-        if (snap.attack && p.action !== 'attack4' && p.actionTimer >= p.actionDuration * 0.45) {
-          this.startComboAttack();
+        // Automatic Right-Click Combo Chain! Holding OR tapping right-click chains seamlessly into step 2 -> 3 -> Finisher!
+        const chainAt = snap.attackPressed ? 0.52 : 0.82;
+        if (wantsAttack && p.action !== 'attack4' && p.actionTimer >= p.actionDuration * chainAt) {
+          this.startAutoChainAttack(snap.moveX);
           return;
         }
       } else if (p.action === 'uppercut') {
         if (p.actionTimer < 0.28) {
-          this.checkPlayerHitbox(135, 62, 28, true, p.facing * 260, 620);
+          const isKatana = p.weapon === 'katana';
+          this.checkPlayerHitbox(isKatana ? 168 : 138, 64, isKatana ? 36 : 28, true, p.facing * 260, 620);
         }
         if (Math.floor(p.actionTimer * 35) !== Math.floor((p.actionTimer - dt) * 35)) {
           this.spawnAfterimage('kai_upper', '#00f2ff');
         }
       } else if (p.action === 'dash') {
         p.x += p.vx * dt;
-        this.checkPlayerHitbox(135, 60, 22, true, p.facing * 420, 320);
+        const isKatana = p.weapon === 'katana';
+        this.checkPlayerHitbox(isKatana ? 165 : 138, 60, isKatana ? 30 : 22, false, p.facing * 180, 0);
         if (Math.floor(p.actionTimer * 40) !== Math.floor((p.actionTimer - dt) * 40)) {
           this.spawnAfterimage('kai_kick', '#00f2ff');
         }
+        // Chain straight from Dash Blitz into combo if right-click is still held!
+        if (wantsAttack && p.actionTimer >= p.actionDuration * 0.85) {
+          this.startAutoChainAttack(snap.moveX);
+          return;
+        }
       } else if (p.action === 'megacrash') {
         p.x += p.vx * dt;
-        // 360-degree hurricane hitbox hits both left and right!
-        this.checkPlayerHitbox360(170, 72, 24);
+        this.checkPlayerHitbox360(175, 74, p.weapon === 'katana' ? 32 : 24);
         if (Math.floor(p.actionTimer * 35) !== Math.floor((p.actionTimer - dt) * 35)) {
           this.spawnAfterimage('kai_hurricane', '#ff2e97');
         }
@@ -765,7 +814,6 @@ export class HD2DBeatEmUpEngine {
 
       if (p.actionTimer >= p.actionDuration) {
         if (p.action === 'grab_knee') {
-          // Stay in grab hold if target still alive!
           const target = this.enemies.find((e) => e.id === p.grabTargetId && !e.dead);
           if (target) {
             p.action = 'grab_hold';
@@ -791,7 +839,6 @@ export class HD2DBeatEmUpEngine {
       p.y += p.vy * dt;
       p.vy -= GRAVITY * dt;
 
-      // Wall Triangle Jump (Guy's signature move!)
       const nearLeftWall = p.x <= leftBound + 18;
       const nearRightWall = p.x >= rightBound - 18;
       if (snap.jump && !p.wallJumpUsed && p.y > 35 && (nearLeftWall || nearRightWall)) {
@@ -805,14 +852,14 @@ export class HD2DBeatEmUpEngine {
         this.spawnPopup(p.x, p.z - p.y - 190, 'WALL JUMP!', '#00f2ff', 1.1);
       }
 
-      if (snap.attack && p.action !== 'jump_kick') {
+      if (wantsAttack && p.action !== 'jump_kick') {
         p.action = 'jump_kick';
         p.hitIds.clear();
         this.sound.play('dash');
       }
 
       if (p.action === 'jump_kick') {
-        this.checkPlayerHitbox(145, 58, 22, true, p.facing * 360, 260);
+        this.checkPlayerHitbox(148, 58, 22, true, p.facing * 360, 260);
       }
 
       p.x = Math.max(leftBound, Math.min(rightBound, p.x));
@@ -830,7 +877,7 @@ export class HD2DBeatEmUpEngine {
 
     // Grounded movement (Idle / Walk)
     const speedX = 335;
-    const speedZ = 210;
+    const speedZ = 205;
     p.vx = snap.moveX * speedX;
     p.vz = snap.moveZ * speedZ;
     p.x += p.vx * dt;
@@ -844,8 +891,8 @@ export class HD2DBeatEmUpEngine {
 
     p.action = Math.hypot(p.vx, p.vz) > 15 ? 'walk' : 'idle';
 
-    // Auto-Grapple Check (Final Fight signature: walk right into a standing non-boss enemy!)
-    if (Math.abs(snap.moveX) > 0.2) {
+    // Auto-Grapple Check (Walk right into a standing non-boss enemy!)
+    if (Math.abs(snap.moveX) > 0.2 && !wantsAttack) {
       for (const e of this.enemies) {
         if (
           e.dead ||
@@ -861,7 +908,7 @@ export class HD2DBeatEmUpEngine {
         }
         const dx = e.x - p.x;
         const dz = Math.abs(e.z - p.z);
-        if (Math.abs(dx) < 62 && dz < 34 && Math.sign(dx) === p.facing) {
+        if (Math.abs(dx) < 60 && dz < 32 && Math.sign(dx) === p.facing) {
           p.action = 'grab_hold';
           p.grabTargetId = e.id;
           p.grabKneesLeft = 2;
@@ -877,41 +924,14 @@ export class HD2DBeatEmUpEngine {
       }
     }
 
-    // Ground Actions
-    if (snap.attack) {
-      // First check if standing over a pickup (chicken / katana / gem)
-      if (this.tryCollectPickup(true)) return;
-      this.startComboAttack();
+    // Unified Right-Click Auto-Chaining Attack!
+    if (wantsAttack) {
+      this.startAutoChainAttack(snap.moveX);
       return;
     }
 
     if (snap.jump) {
       this.startJump(snap.moveX);
-      return;
-    }
-
-    if (snap.uppercut) {
-      p.action = 'uppercut';
-      p.actionTimer = 0;
-      p.actionDuration = 0.44;
-      p.vy = 690;
-      p.vx = p.facing * 120;
-      p.invulnTimer = 0.22;
-      p.hitIds.clear();
-      this.sound.play('uppercut');
-      this.spawnPopup(p.x, p.z - 220, 'DRAGON UPPER!', '#ff9d2e', 1.05);
-      return;
-    }
-
-    if (snap.dash) {
-      p.action = 'dash';
-      p.actionTimer = 0;
-      p.actionDuration = 0.34;
-      p.vx = p.facing * 690;
-      p.invulnTimer = 0.24;
-      p.hitIds.clear();
-      this.sound.play('dash');
-      this.spawnPopup(p.x, p.z - 190, 'BLITZ!', '#00f2ff', 0.95);
       return;
     }
   }
@@ -925,13 +945,70 @@ export class HD2DBeatEmUpEngine {
     this.sound.play('jump');
   }
 
-  private startComboAttack() {
+  private startAutoChainAttack(moveX: number) {
     const p = this.player;
+    // Smart gap-closer: if starting fresh while moving toward a mid-range enemy, auto-Blitz!
+    if (p.comboStep === 0 && Math.abs(moveX) > 0.35 && this.hasMidRangeEnemyAhead()) {
+      p.action = 'dash';
+      p.actionTimer = 0;
+      p.actionDuration = 0.28;
+      p.vx = p.facing * 660;
+      p.invulnTimer = 0.18;
+      p.hitIds.clear();
+      p.comboStep = 1;
+      p.comboWindow = 0.65;
+      this.sound.play('dash');
+      this.spawnPopup(p.x, p.z - 190, 'BLITZ!', '#00f2ff', 0.95);
+      return;
+    }
+
     p.comboStep = p.comboWindow > 0 ? (p.comboStep % 4) + 1 : 1;
-    p.comboWindow = 0.52;
+    p.comboWindow = 0.58;
     p.hitIds.clear();
     p.actionTimer = 0;
-    const durations = [0.2, 0.21, 0.27, 0.36];
+
+    // Step 4 is a smart automatic spectacle finisher!
+    if (p.comboStep === 4) {
+      const nearby = this.countNearbyEnemies(190, 75);
+      if (nearby >= 2) {
+        // Surrounded! Automatically unleash Hurricane Tornado Crash to clear the crowd!
+        p.action = 'megacrash';
+        p.actionDuration = 0.44;
+        p.invulnTimer = 0.46;
+        p.vx = p.facing * 80;
+        p.vz = 0;
+        this.sound.play('megacrash');
+        this.spawnPopup(p.x, p.z - 220, 'HURRICANE CRASH!', '#00f2ff', 1.2);
+        this.triggerShake(0.16, 7);
+        return;
+      }
+
+      p.finisherToggle = (p.finisherToggle + 1) % 2;
+      if (p.finisherToggle === 1) {
+        // Auto Dragon Uppercut finisher!
+        p.action = 'uppercut';
+        p.actionDuration = 0.42;
+        p.vy = 640;
+        p.vx = p.facing * 115;
+        p.invulnTimer = 0.2;
+        this.sound.play('uppercut');
+        this.spawnPopup(p.x, p.z - 220, 'DRAGON UPPER!', '#ff9d2e', 1.05);
+        if (p.weapon === 'katana') {
+          this.slashes.push({
+            x: p.x + p.facing * 68,
+            y: p.z - 155,
+            facing: p.facing,
+            color: '#ff2e97',
+            radius: 120,
+            life: 0.18,
+            maxLife: 0.18,
+          });
+        }
+        return;
+      }
+    }
+
+    const durations = [0.19, 0.2, 0.25, 0.34];
     p.actionDuration = durations[p.comboStep - 1];
     p.action = `attack${p.comboStep}` as PlayerEntity['action'];
     p.x += p.facing * (p.comboStep === 4 ? 18 : 8);
@@ -1292,7 +1369,7 @@ export class HD2DBeatEmUpEngine {
           const dz = Math.abs(p.z - e.z);
           if (dx >= -18 && dx <= reach && dz <= 46 && p.y < 65) {
             e.didHit = true;
-            this.damagePlayer(e.damage, e.facing, e.action === 'charge' || e.isBoss);
+            this.damagePlayer(e.damage, e.facing, e.action === 'charge' || e.isBoss, e);
           }
         }
 
@@ -1351,9 +1428,42 @@ export class HD2DBeatEmUpEngine {
     }
   }
 
-  private damagePlayer(dmg: number, dir: 1 | -1, heavy = false) {
+  private damagePlayer(dmg: number, dir: 1 | -1, heavy = false, attacker?: EnemyEntity) {
     const p = this.player;
     if (p.invulnTimer > 0 || p.action === 'down') return;
+
+    // Left-Click Guard & Just Guard!
+    if (p.action === 'guard' && dmg < 500) {
+      const isJustGuard = p.guardTime <= 0.24;
+      if (isJustGuard) {
+        this.sound.play('just_guard');
+        this.hitstopTimer = 0.075;
+        this.triggerShake(0.16, 8);
+        this.spawnBurst(p.x + p.facing * 35, p.z - 140, '#00f2ff', true);
+        this.spawnSparks(p.x + p.facing * 35, p.z - 140, 16, '#ffe140');
+        this.spawnPopup(p.x, p.z - 225, 'JUST GUARD!', '#00f2ff', 1.25);
+        p.hp = Math.min(p.maxHp, p.hp + 5);
+        p.invulnTimer = 0.35;
+        this.addScore(500);
+        if (attacker && !attacker.dead) {
+          attacker.action = 'hurt';
+          attacker.actionTimer = 0;
+          attacker.actionDuration = 0.65;
+          attacker.vx = -dir * 320;
+          attacker.hitFlash = 0.18;
+        }
+      } else {
+        const chip = Math.max(1, Math.round(dmg * 0.15));
+        p.hp = Math.max(1, p.hp - chip);
+        p.x += dir * 20;
+        this.sound.play('guard_block');
+        this.triggerShake(0.07, 4);
+        this.spawnBurst(p.x + p.facing * 32, p.z - 135, '#00f2ff', false);
+        this.spawnSparks(p.x + p.facing * 32, p.z - 135, 8, '#00f2ff');
+        this.spawnPopup(p.x, p.z - 210, 'GUARD!', '#7ef6ff', 0.95);
+      }
+      return;
+    }
 
     this.releaseGrab();
     p.hp = Math.max(0, p.hp - dmg);
@@ -1445,12 +1555,11 @@ export class HD2DBeatEmUpEngine {
     });
   }
 
-  private tryCollectPickup(fromAttackButton: boolean): boolean {
+  private tryCollectPickup(): boolean {
     const p = this.player;
     for (let i = this.pickups.length - 1; i >= 0; i--) {
       const item = this.pickups[i];
-      if (Math.abs(item.x - p.x) < 76 && Math.abs(item.z - p.z) < 46) {
-        if (item.kind === 'katana' && !fromAttackButton) continue;
+      if (Math.abs(item.x - p.x) < 78 && Math.abs(item.z - p.z) < 48) {
         this.pickups.splice(i, 1);
         this.sound.play('pickup');
         if (item.kind === 'chicken') {
@@ -1462,10 +1571,18 @@ export class HD2DBeatEmUpEngine {
             this.spawnPopup(p.x, p.z - 210, 'ROAST MEAT +55 HP!', '#63ff7b', 1.15);
           }
         } else if (item.kind === 'katana') {
+          const alreadyHad = p.weapon === 'katana';
           p.weapon = 'katana';
-          p.weaponHits = 12;
+          p.weaponHits = alreadyHad ? Math.min(30, p.weaponHits + 12) : 16;
           p.weaponDropHits = 0;
-          this.spawnPopup(p.x, p.z - 210, 'PLASMA KATANA!', '#00f2ff', 1.2);
+          if (alreadyHad) this.addScore(1000);
+          this.spawnPopup(
+            p.x,
+            p.z - 215,
+            alreadyHad ? 'KATANA CHARGE!' : 'PLASMA KATANA!',
+            '#00f2ff',
+            1.2
+          );
         } else {
           this.addScore(2000);
           this.spawnPopup(p.x, p.z - 210, 'NEON GEM +2000', '#ff64e2', 1.1);
@@ -1499,8 +1616,8 @@ export class HD2DBeatEmUpEngine {
       }
     }
 
-    // Auto-collect chicken & gems on walkover
-    this.tryCollectPickup(false);
+    // Auto-collect ALL pickups (weapons, chicken, gems) on walkover!
+    this.tryCollectPickup();
   }
 
   private hitBonusCar(dmg: number, hitX: number, hitY: number) {
@@ -1889,7 +2006,8 @@ export class HD2DBeatEmUpEngine {
       if (Math.floor(this.worldTime * 22) % 2 === 0) return;
     }
 
-    const shadowScale = Math.max(0.45, 1 - p.y / 380);
+    const dScale = this.getDepthScale(p.z);
+    const shadowScale = Math.max(0.45, 1 - p.y / 380) * dScale;
     this.drawGroundShadow(ctx, p.x, p.z, 76 * shadowScale, 19 * shadowScale, 0.52);
 
     const spriteKey = this.resolvePlayerSprite(p);
@@ -1899,12 +2017,16 @@ export class HD2DBeatEmUpEngine {
     let sy = 1;
     let rot = 0;
     let bobY = 0;
-    let height = 256;
+    let height = Math.round(252 * dScale);
 
     if (p.action === 'idle') {
       const b = Math.sin(p.animTime * 6.5);
       sx = 1 + b * 0.018;
       sy = 1 - b * 0.018;
+    } else if (p.action === 'guard') {
+      sx = 0.94;
+      sy = 0.95;
+      rot = -0.06;
     } else if (p.action === 'walk') {
       const w = Math.sin(p.animTime * 15);
       bobY = Math.abs(w) * 9;
@@ -1915,21 +2037,55 @@ export class HD2DBeatEmUpEngine {
     } else if (p.action === 'attack3' || p.action === 'attack4') {
       sx = 1.09;
       sy = 0.98;
-      height = 262;
+      height = Math.round(258 * dScale);
     } else if (p.action === 'megacrash') {
-      // Rapid horizontal flip spin for Hurricane Mega Crash!
       const spinFlip = Math.floor(p.actionTimer * 18) % 2 === 0 ? 1 : -1;
-      this.drawSpriteAnchored(ctx, img, p.x, p.z - p.y - 26, 225, (p.facing * spinFlip) as 1 | -1, 1.15, 1.05, 0);
+      this.drawSpriteAnchored(
+        ctx,
+        img,
+        p.x,
+        p.z - p.y - 24,
+        Math.round(224 * dScale),
+        (p.facing * spinFlip) as 1 | -1,
+        1.15,
+        1.05,
+        0
+      );
       return;
     } else if (p.action === 'down') {
       rot = -0.95;
       bobY = -20;
     } else if (p.action === 'jump_kick') {
-      height = 235;
+      height = Math.round(234 * dScale);
       rot = 0.1;
     }
 
     this.drawSpriteAnchored(ctx, img, p.x, p.z - p.y - bobY, height, p.facing, sx, sy, rot);
+
+    // Glowing Cyan Energy Barrier Shield when Guarding (Left-Click)!
+    if (p.action === 'guard') {
+      ctx.save();
+      const pulse = 0.72 + Math.sin(this.worldTime * 18) * 0.16;
+      const gx = p.x + p.facing * 48 * dScale;
+      const gy = p.z - 128 * dScale;
+      ctx.translate(gx, gy);
+      ctx.scale(p.facing, 1);
+      ctx.shadowColor = '#00f2ff';
+      ctx.shadowBlur = 20;
+      const grad = ctx.createRadialGradient(-8, 0, 10, 0, 0, 88 * dScale);
+      grad.addColorStop(0, 'rgba(0, 242, 255, 0.14)');
+      grad.addColorStop(0.75, `rgba(0, 242, 255, ${0.38 * pulse})`);
+      grad.addColorStop(1, 'rgba(180, 255, 255, 0.85)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 34 * dScale, 92 * dScale, 0, -Math.PI * 0.55, Math.PI * 0.55);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = p.guardTime <= 0.24 ? '#ffe140' : '#7ef6ff';
+      ctx.lineWidth = p.guardTime <= 0.24 ? 4 : 2.5;
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Draw gleaming Plasma Katana in KAI's hand when equipped!
     if (p.weapon === 'katana' && p.action !== 'down' && p.action !== 'hurt') {
@@ -1998,7 +2154,8 @@ export class HD2DBeatEmUpEngine {
     if (!this.assets) return;
     if (e.dead && e.y <= 0 && Math.floor(e.fadeTimer * 18) % 2 === 0) return;
 
-    const shadowScale = Math.max(0.42, 1 - e.y / 380);
+    const dScale = this.getDepthScale(e.z);
+    const shadowScale = Math.max(0.42, 1 - e.y / 380) * dScale;
     this.drawGroundShadow(ctx, e.x, e.z, 76 * e.scale * shadowScale, 19 * e.scale * shadowScale, 0.5);
 
     const spriteKey = this.resolveEnemySprite(e);
@@ -2010,7 +2167,7 @@ export class HD2DBeatEmUpEngine {
       if (tinted) source = tinted;
     }
 
-    const baseHeight = Math.round(254 * e.scale);
+    const baseHeight = Math.round(252 * e.scale * dScale);
     let sx = 1;
     let sy = 1;
     let rot = 0;
@@ -2078,11 +2235,12 @@ export class HD2DBeatEmUpEngine {
 
   private renderProp(ctx: CanvasRenderingContext2D, prop: PropEntity) {
     if (!this.assets) return;
+    const dScale = this.getDepthScale(prop.z);
     const key: SpriteKey = prop.kind === 'drum' ? 'prop_drum' : 'prop_crate';
     const img = prop.hitFlash > 0 ? this.assets.whiteMasks[key] : this.assets.sprites[key];
     const jitter = prop.shakeTimer > 0 ? (Math.random() - 0.5) * 10 : 0;
-    this.drawGroundShadow(ctx, prop.x, prop.z, 54, 15, 0.52);
-    this.drawSpriteAnchored(ctx, img, prop.x + jitter, prop.z, 134, 1, 1, 1, 0);
+    this.drawGroundShadow(ctx, prop.x, prop.z, 54 * dScale, 15 * dScale, 0.52);
+    this.drawSpriteAnchored(ctx, img, prop.x + jitter, prop.z, Math.round(134 * dScale), 1, 1, 1, 0);
   }
 
   private renderPickup(ctx: CanvasRenderingContext2D, item: PickupEntity) {
@@ -2391,6 +2549,7 @@ export class HD2DBeatEmUpEngine {
       loadProgress: this.loadProgress,
       muted: this.sound.isMuted(),
       grabbing: this.player.action === 'grab_hold' || this.player.action === 'grab_knee',
+      guarding: this.player.action === 'guard',
       bonusComplete: this.bonusComplete,
     });
   }

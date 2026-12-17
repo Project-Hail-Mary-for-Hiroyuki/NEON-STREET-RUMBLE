@@ -40,8 +40,9 @@
             </div>
             <div class="sub-status-row">
               <span id="hud-hiscore" class="hud-hiscore">HI 000000</span>
-              <span id="hud-weapon" class="hud-weapon hidden">KATANA x12</span>
-              <span id="hud-grab-tip" class="hud-grab-tip hidden">J: KNEE / ←→+J: THROW!</span>
+              <span id="hud-weapon" class="hud-weapon hidden">KATANA x16</span>
+              <span id="hud-guard-tip" class="hud-guard-tip hidden">GUARDING</span>
+              <span id="hud-grab-tip" class="hud-grab-tip hidden">右クリック: 膝蹴り→投げ！</span>
             </div>
           </div>
         </div>
@@ -119,12 +120,10 @@
           </div>
 
           <div class="controls-grid">
-            <div><kbd>WASD</kbd>/<kbd>↑↓←→</kbd> 移動・接近で自動掴み</div>
-            <div><kbd>J</kbd>/<kbd>Z</kbd> 4連コンボ / 武器拾う / 膝蹴り</div>
-            <div><kbd>←→</kbd>+<kbd>J</kbd> 掴み投げ（敵を巻き込む！）</div>
-            <div><kbd>K</kbd>/<kbd>X</kbd> ジャンプ / 画面端で三角飛び</div>
-            <div><kbd>Space</kbd> or <kbd>J+K</kbd> メガクラッシュ (無敵回転)</div>
-            <div><kbd>L</kbd> 昇龍アッパー　<kbd>I</kbd> ダッシュ強襲</div>
+            <div><kbd>WASD</kbd> / <kbd>↑↓←→</kbd> 移動・自動掴み・武器自動装備</div>
+            <div><kbd>右クリック</kbd> 全攻撃＆自動連鎖コンボ（長押しOK！）</div>
+            <div><kbd>左クリック</kbd> 防御ガード ／ 直前押しでジャストガード</div>
+            <div><kbd>Space</kbd> / <kbd>K</kbd> ジャンプ ／ 画面端で三角飛び</div>
           </div>
         </div>
       </div>
@@ -180,9 +179,7 @@
           <div id="stick-knob" class="stick-knob"></div>
         </div>
         <div class="touch-btn-pad">
-          <button class="touch-btn btn-crash" data-action="parry">CRASH</button>
-          <button class="touch-btn btn-upper" data-action="uppercut">UPPER</button>
-          <button class="touch-btn btn-dash" data-action="dash">DASH</button>
+          <button class="touch-btn btn-crash" data-action="guard">GUARD</button>
           <button class="touch-btn btn-jump" data-action="jump">JUMP</button>
           <button class="touch-btn btn-atk" data-action="attack">ATK</button>
         </div>

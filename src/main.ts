@@ -19,6 +19,7 @@ const hudLives = byId<HTMLSpanElement>('hud-lives');
 const hudScore = byId<HTMLSpanElement>('hud-score');
 const hudHiScore = byId<HTMLSpanElement>('hud-hiscore');
 const hudWeapon = byId<HTMLSpanElement>('hud-weapon');
+const hudGuardTip = byId<HTMLSpanElement>('hud-guard-tip');
 const hudGrabTip = byId<HTMLSpanElement>('hud-grab-tip');
 const hudTimer = byId<HTMLDivElement>('hud-timer');
 const btnMute = byId<HTMLButtonElement>('btn-mute');
@@ -95,6 +96,7 @@ function updateHud(h: HudSnapshot) {
     hudWeapon.classList.add('hidden');
   }
   hudGrabTip.classList.toggle('hidden', !h.grabbing);
+  hudGuardTip.classList.toggle('hidden', !h.guarding);
 
   // Last-Hit Enemy HUD (Classic Final Fight signature!)
   if (h.targetEnemy) {
@@ -149,6 +151,7 @@ function updateHud(h: HudSnapshot) {
 }
 
 const engine = new HD2DBeatEmUpEngine(canvas, updateHud);
+engine.input.bindMouseTarget(byId<HTMLDivElement>('game-shell'));
 engine.input.bindVirtualControls(touchControls);
 
 // Bind UI buttons

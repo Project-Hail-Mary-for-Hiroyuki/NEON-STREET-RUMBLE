@@ -249,6 +249,17 @@ body {
   animation: pulseFast 0.45s infinite alternate;
 }
 
+.hud-guard-tip {
+  margin-left: auto;
+  background: rgba(0, 242, 255, 0.24);
+  border: 1px solid var(--cyan);
+  color: #aef9ff;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 1px 7px;
+  border-radius: 3px;
+}
+
 /* Center Timer */
 .center-hud {
   display: flex;

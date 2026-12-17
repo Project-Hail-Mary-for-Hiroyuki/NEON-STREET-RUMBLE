@@ -18,6 +18,7 @@ export type EnemyArchetype = 'bredd' | 'dug' | 'simons' | 'goliath' | 'kagemaru'
 export type PlayerAction =
   | 'idle'
   | 'walk'
+  | 'guard'
   | 'attack1'
   | 'attack2'
   | 'attack3'
@@ -77,6 +78,8 @@ export interface PlayerEntity {
   animTime: number;
   flashTimer: number;
   wallJumpUsed: boolean;
+  guardTime: number;
+  finisherToggle: number;
 }
 
 export interface EnemyEntity {
@@ -227,5 +230,6 @@ export interface HudSnapshot {
   loadProgress: number;
   muted: boolean;
   grabbing: boolean;
+  guarding: boolean;
   bonusComplete: boolean;
 }

@@ -1,12 +1,11 @@
 export interface InputSnapshot {
   moveX: number;
   moveZ: number;
-  attack: boolean;
+  attackPressed: boolean;
+  attackHeld: boolean;
+  guardPressed: boolean;
+  guardHeld: boolean;
   jump: boolean;
-  uppercut: boolean;
-  dash: boolean;
-  parry: boolean;
-  overdrive: boolean;
   pause: boolean;
   restart: boolean;
   mute: boolean;
@@ -18,10 +17,44 @@ export class InputManager {
   private stickX = 0;
   private stickZ = 0;
 
+  private mouseRightHeld = false;
+  private mouseRightPressed = false;
+  private mouseLeftHeld = false;
+  private mouseLeftPressed = false;
+  private touchAttackHeld = false;
+  private touchGuardHeld = false;
+
   constructor() {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.reset);
+  }
+
+  public bindMouseTarget(target: HTMLElement) {
+    target.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+    });
+
+    target.addEventListener('mousedown', (e) => {
+      // Never hijack clicks on UI buttons, sliders, or overlays
+      const el = e.target as HTMLElement | null;
+      if (el && (el.closest('button') || el.closest('input') || el.closest('.modal-card') || el.closest('.title-card'))) {
+        return;
+      }
+      if (e.button === 2) {
+        e.preventDefault();
+        if (!this.mouseRightHeld) this.mouseRightPressed = true;
+        this.mouseRightHeld = true;
+      } else if (e.button === 0) {
+        if (!this.mouseLeftHeld) this.mouseLeftPressed = true;
+        this.mouseLeftHeld = true;
+      }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 2) this.mouseRightHeld = false;
+      if (e.button === 0) this.mouseLeftHeld = false;
+    });
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
@@ -47,19 +80,16 @@ export class InputManager {
     this.keys.delete(e.code);
   };
 
-  public triggerAction(
-    action: 'attack' | 'jump' | 'uppercut' | 'dash' | 'parry' | 'overdrive' | 'pause'
-  ) {
-    const map: Record<typeof action, string> = {
-      attack: 'KeyJ',
-      jump: 'KeyK',
-      uppercut: 'KeyL',
-      dash: 'KeyI',
-      parry: 'Space',
-      overdrive: 'KeyO',
-      pause: 'KeyP',
-    };
-    this.pressed.add(map[action]);
+  public triggerAction(action: 'attack' | 'guard' | 'jump' | 'pause') {
+    if (action === 'attack') {
+      this.mouseRightPressed = true;
+    } else if (action === 'guard') {
+      this.mouseLeftPressed = true;
+    } else if (action === 'jump') {
+      this.pressed.add('Space');
+    } else if (action === 'pause') {
+      this.pressed.add('KeyP');
+    }
   }
 
   public setVirtualStick(x: number, z: number) {
@@ -72,6 +102,12 @@ export class InputManager {
     this.pressed.clear();
     this.stickX = 0;
     this.stickZ = 0;
+    this.mouseRightHeld = false;
+    this.mouseRightPressed = false;
+    this.mouseLeftHeld = false;
+    this.mouseLeftPressed = false;
+    this.touchAttackHeld = false;
+    this.touchGuardHeld = false;
   };
 
   public sample(): InputSnapshot {
@@ -89,29 +125,39 @@ export class InputManager {
       moveZ /= len;
     }
 
+    const keyAtkHeld = this.keys.has('KeyJ') || this.keys.has('KeyZ');
+    const keyAtkPressed = this.pressed.has('KeyJ') || this.pressed.has('KeyZ');
+    const keyGuardHeld =
+      this.keys.has('ShiftLeft') ||
+      this.keys.has('ShiftRight') ||
+      this.keys.has('KeyF') ||
+      this.keys.has('KeyH');
+    const keyGuardPressed =
+      this.pressed.has('ShiftLeft') ||
+      this.pressed.has('ShiftRight') ||
+      this.pressed.has('KeyF') ||
+      this.pressed.has('KeyH');
+
     const snap: InputSnapshot = {
       moveX,
       moveZ,
-      attack: this.pressed.has('KeyJ') || this.pressed.has('KeyZ'),
-      jump: this.pressed.has('KeyK') || this.pressed.has('KeyX'),
-      uppercut: this.pressed.has('KeyL') || this.pressed.has('KeyC'),
-      dash: this.pressed.has('KeyI') || this.pressed.has('KeyV'),
-      parry:
-        this.pressed.has('Space') ||
-        this.pressed.has('ShiftLeft') ||
-        this.pressed.has('ShiftRight') ||
-        this.pressed.has('KeyU'),
-      overdrive: this.pressed.has('KeyO') || this.pressed.has('KeyE'),
+      attackPressed: this.mouseRightPressed || keyAtkPressed,
+      attackHeld: this.mouseRightHeld || this.touchAttackHeld || keyAtkHeld,
+      guardPressed: this.mouseLeftPressed || keyGuardPressed,
+      guardHeld: this.mouseLeftHeld || this.touchGuardHeld || keyGuardHeld,
+      jump: this.pressed.has('Space') || this.pressed.has('KeyK') || this.pressed.has('KeyX'),
       pause: this.pressed.has('KeyP') || this.pressed.has('Escape'),
       restart: this.pressed.has('KeyR'),
       mute: this.pressed.has('KeyM'),
     };
+
     this.pressed.clear();
+    this.mouseRightPressed = false;
+    this.mouseLeftPressed = false;
     return snap;
   }
 
   public bindVirtualControls(root: HTMLElement) {
-    // Multi-touch virtual analog stick
     const zone = root.querySelector<HTMLElement>('#stick-zone');
     const knob = root.querySelector<HTMLElement>('#stick-knob');
     if (zone && knob) {
@@ -158,19 +204,19 @@ export class InputManager {
 
     const buttons = root.querySelectorAll<HTMLElement>('[data-action]');
     buttons.forEach((btn) => {
-      const action = btn.dataset.action as
-        | 'attack'
-        | 'jump'
-        | 'uppercut'
-        | 'dash'
-        | 'parry'
-        | 'overdrive';
+      const action = btn.dataset.action as 'attack' | 'guard' | 'jump';
       btn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         btn.classList.add('pressed');
+        if (action === 'attack') this.touchAttackHeld = true;
+        if (action === 'guard') this.touchGuardHeld = true;
         this.triggerAction(action);
       });
-      const clear = () => btn.classList.remove('pressed');
+      const clear = () => {
+        btn.classList.remove('pressed');
+        if (action === 'attack') this.touchAttackHeld = false;
+        if (action === 'guard') this.touchGuardHeld = false;
+      };
       btn.addEventListener('pointerup', clear);
       btn.addEventListener('pointercancel', clear);
       btn.addEventListener('pointerleave', clear);
