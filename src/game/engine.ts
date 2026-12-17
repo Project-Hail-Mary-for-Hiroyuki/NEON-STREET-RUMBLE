@@ -582,7 +582,13 @@ export class HD2DBeatEmUpEngine {
       action: 'walk',
       actionTimer: 0,
       actionDuration: 0,
-      aiCooldown: 0.4 + Math.random() * 0.5,
+      aiCooldown: 0.45 + Math.random() * 0.55,
+      aiMode: archetype === 'dug' ? 'flank' : archetype === 'goliath' ? 'lineup_charge' : 'stalk',
+      aiTimer: 0.6 + Math.random() * 0.8,
+      evadeCooldown: 0.4 + Math.random() * 0.5,
+      preferredSide: side === 'left' ? -1 : 1,
+      strafeDir: Math.random() < 0.5 ? 1 : -1,
+      pacePhase: Math.random() * Math.PI * 2,
       hitFlash: 0,
       invulnTimer: 0,
       didHit: false,
@@ -1333,9 +1339,12 @@ export class HD2DBeatEmUpEngine {
       if (e.action === 'windup') {
         e.actionTimer += dt;
         if (e.actionTimer >= e.actionDuration) {
-          e.action = e.archetype === 'goliath' && Math.random() < 0.42 ? 'charge' : 'attack';
+          const farForCharge =
+            (e.archetype === 'goliath' && (e.aiMode === 'lineup_charge' || Math.abs(p.x - e.x) > 155)) ||
+            (e.isBoss && Math.abs(p.x - e.x) > 165);
+          e.action = farForCharge ? 'charge' : 'attack';
           e.actionTimer = 0;
-          e.actionDuration = e.action === 'charge' ? 0.55 : e.isBoss ? 0.34 : 0.3;
+          e.actionDuration = e.action === 'charge' ? (e.isBoss ? 0.46 : 0.62) : e.isBoss ? 0.34 : 0.3;
           e.didHit = false;
           if (e.isBoss) {
             this.sound.play('katana');
@@ -1348,6 +1357,8 @@ export class HD2DBeatEmUpEngine {
               life: 0.2,
               maxLife: 0.2,
             });
+          } else if (e.action === 'charge') {
+            this.sound.play('dash');
           }
         }
         continue;
@@ -1356,18 +1367,31 @@ export class HD2DBeatEmUpEngine {
       if (e.action === 'attack' || e.action === 'charge') {
         e.actionTimer += dt;
         if (e.action === 'charge') {
-          e.x += e.facing * 440 * dt;
+          const chargeSpd = e.isBoss ? 560 : 445;
+          e.x += e.facing * chargeSpd * dt;
+          if (e.isBoss && Math.floor(e.actionTimer * 30) !== Math.floor((e.actionTimer - dt) * 30)) {
+            this.afterimages.push({
+              spriteKey: 'boss_dash',
+              x: e.x,
+              z: e.z,
+              y: e.y,
+              facing: e.facing,
+              height: Math.round(252 * e.scale * this.getDepthScale(e.z)),
+              alpha: 0.42,
+              tint: '#ff2e55',
+            });
+          }
         } else if (e.isBoss && e.actionTimer < 0.16) {
           e.x += e.facing * 320 * dt;
         }
         e.x = Math.max(leftWall, Math.min(rightWall, e.x));
 
         const frac = e.actionTimer / e.actionDuration;
-        if (!e.didHit && frac >= 0.2 && frac <= 0.72) {
-          const reach = e.isBoss ? 150 : e.archetype === 'goliath' ? 132 : 108;
+        if (!e.didHit && frac >= 0.18 && frac <= 0.74) {
+          const reach = e.isBoss ? 152 : e.archetype === 'goliath' ? 132 : 108;
           const dx = (p.x - e.x) * e.facing;
           const dz = Math.abs(p.z - e.z);
-          if (dx >= -18 && dx <= reach && dz <= 46 && p.y < 65) {
+          if (dx >= -18 && dx <= reach && dz <= 44 && p.y < 65) {
             e.didHit = true;
             this.damagePlayer(e.damage, e.facing, e.action === 'charge' || e.isBoss, e);
           }
@@ -1375,54 +1399,291 @@ export class HD2DBeatEmUpEngine {
 
         if (e.actionTimer >= e.actionDuration) {
           e.action = 'idle';
-          e.aiCooldown = e.isBoss ? 0.55 : 0.75 + Math.random() * 0.55;
+          // Final Fight post-attack disengagement: back off / reposition instead of sticking to KAI!
+          e.aiMode = e.archetype === 'dug' || e.isBoss ? 'retreat' : Math.random() < 0.65 ? 'retreat' : 'sidestep';
+          e.aiTimer = e.isBoss ? 0.65 : e.archetype === 'dug' ? 0.85 : e.archetype === 'goliath' ? 0.75 : 0.55;
+          e.strafeDir = p.z > (this.stage.zMin + this.stage.zMax) * 0.5 ? -1 : 1;
+          e.aiCooldown = e.isBoss ? 0.7 : e.archetype === 'goliath' ? 1.1 : 0.85 + Math.random() * 0.55;
         }
         continue;
       }
 
-      // Movement AI: flank KAI on left/right side at matching Z lane
+      // === Final Fight Guy Tactical Enemy AI ===
       e.aiCooldown = Math.max(0, e.aiCooldown - dt);
+      e.evadeCooldown = Math.max(0, e.evadeCooldown - dt);
+      e.aiTimer -= dt;
+
       const dxToP = p.x - e.x;
+      const absDx = Math.abs(dxToP);
       const dzToP = p.z - e.z;
+      const absDz = Math.abs(dzToP);
       e.facing = dxToP >= 0 ? 1 : -1;
 
-      const desiredDist = e.isBoss ? 128 : e.archetype === 'goliath' ? 115 : 96;
-      const targetX = p.x - e.facing * desiredDist;
-      const moveDx = targetX - e.x;
+      const playerSwinging =
+        p.action === 'attack1' ||
+        p.action === 'attack2' ||
+        p.action === 'attack3' ||
+        p.action === 'attack4' ||
+        p.action === 'uppercut' ||
+        p.action === 'dash' ||
+        p.action === 'megacrash' ||
+        p.action === 'jump_kick';
 
-      const inAttackRange = Math.abs(dxToP) <= desiredDist + 24 && Math.abs(dzToP) <= 36;
-      if (inAttackRange && e.aiCooldown <= 0 && p.action !== 'down') {
-        e.action = 'windup';
-        e.actionTimer = 0;
-        e.actionDuration = e.isBoss ? 0.32 : e.archetype === 'goliath' ? 0.44 : 0.36;
-        continue;
+      // 1. Reactive Damage Avoidance when KAI swings nearby!
+      const playerFacingMe = Math.sign(e.x - p.x) === p.facing || absDx < 85;
+      if (
+        playerSwinging &&
+        playerFacingMe &&
+        absDx < 225 &&
+        absDz < 68 &&
+        e.evadeCooldown <= 0 &&
+        e.aiMode !== 'retreat' &&
+        e.aiMode !== 'sidestep'
+      ) {
+        const evadeProfile: Record<EnemyArchetype, { chance: number; cd: number; preferBack: number }> = {
+          bredd: { chance: 0.42, cd: 1.55, preferBack: 0.5 },
+          dug: { chance: 0.68, cd: 1.15, preferBack: 0.55 },
+          simons: { chance: 0.58, cd: 1.3, preferBack: 0.72 },
+          goliath: { chance: 0.28, cd: 2.1, preferBack: 0.35 },
+          kagemaru: { chance: 0.72, cd: 1.75, preferBack: 0.75 },
+        };
+        const prof = evadeProfile[e.archetype];
+        e.evadeCooldown = prof.cd;
+        if (Math.random() < prof.chance) {
+          const goBack = Math.random() < prof.preferBack;
+          e.aiMode = goBack ? 'retreat' : 'sidestep';
+          e.aiTimer = e.isBoss ? 0.42 : e.archetype === 'simons' ? 0.38 : 0.52;
+          // Sidestep away from the nearer road edge so they stay cleanly on the street
+          const midZ = (this.stage.zMin + this.stage.zMax) * 0.5;
+          e.strafeDir = e.z > midZ ? -1 : 1;
+          if (e.isBoss && goBack) {
+            // Sodom/Rolento shadow-step burst back!
+            this.afterimages.push({
+              spriteKey: 'boss_idle',
+              x: e.x,
+              z: e.z,
+              y: e.y,
+              facing: e.facing,
+              height: Math.round(252 * e.scale * this.getDepthScale(e.z)),
+              alpha: 0.5,
+              tint: '#ff2e55',
+            });
+            e.x -= e.facing * 65;
+          }
+          if (e.archetype === 'simons' && goBack) {
+            // Simons baits the whiff and primes an immediate counter-lunge!
+            e.aiCooldown = Math.min(e.aiCooldown, 0.35);
+          }
+        }
       }
 
-      const dist = Math.hypot(moveDx, dzToP);
-      if (dist > 14) {
+      // 2. Count active attackers so max 2 enemies rush at once (authentic Final Fight pacing!)
+      let activeAttackers = 0;
+      for (const other of this.enemies) {
+        if (other.id === e.id || other.dead) continue;
+        if (
+          other.action === 'windup' ||
+          other.action === 'attack' ||
+          other.action === 'charge' ||
+          other.aiMode === 'approach' ||
+          other.aiMode === 'lineup_charge'
+        ) {
+          activeAttackers++;
+        }
+      }
+
+      // 3. Tactical State Transitions when aiTimer expires
+      if (e.aiTimer <= 0) {
+        // Dynamically balance left/right sides around KAI
+        let sameSideCount = 0;
+        for (const other of this.enemies) {
+          if (other.id !== e.id && !other.dead && other.preferredSide === e.preferredSide) {
+            sameSideCount++;
+          }
+        }
+        if (sameSideCount > 0 && Math.random() < 0.65) {
+          e.preferredSide = (e.preferredSide === 1 ? -1 : 1) as 1 | -1;
+        }
+
+        const canCommit = activeAttackers < 2 && e.aiCooldown <= 0.15 && p.action !== 'down';
+        const r = Math.random();
+
+        if (e.archetype === 'goliath') {
+          // Andore: deliberately lines up from far/mid range for Charging Shoulder Tackle or heavy walk-in lariat
+          if (canCommit && r < 0.55) {
+            e.aiMode = 'lineup_charge';
+            e.aiTimer = 1.4;
+          } else if (canCommit) {
+            e.aiMode = 'approach';
+            e.aiTimer = 1.1;
+          } else {
+            e.aiMode = r < 0.5 ? 'stalk' : 'sidestep';
+            e.aiTimer = 0.75 + Math.random() * 0.5;
+            e.strafeDir = e.z > (this.stage.zMin + this.stage.zMax) * 0.5 ? -1 : 1;
+          }
+        } else if (e.archetype === 'kagemaru') {
+          // Boss Kage-Maru: rapid hit-and-run, long-range dash-slash lineups, and circling
+          if (canCommit && r < 0.52) {
+            e.aiMode = 'lineup_charge';
+            e.aiTimer = 1.1;
+          } else if (canCommit) {
+            e.aiMode = 'approach';
+            e.aiTimer = 0.85;
+          } else {
+            e.aiMode = r < 0.55 ? 'flank' : 'retreat';
+            e.aiTimer = 0.6 + Math.random() * 0.4;
+          }
+        } else if (e.archetype === 'dug') {
+          // Dug (cyan mohawk): fast flanker who circles behind KAI's back and darts in & out
+          e.preferredSide = p.facing === 1 ? -1 : 1; // Always prefers KAI's blind spot!
+          if (canCommit && r < 0.68) {
+            e.aiMode = 'approach';
+            e.aiTimer = 0.85;
+          } else {
+            e.aiMode = r < 0.65 ? 'flank' : 'sidestep';
+            e.aiTimer = 0.65 + Math.random() * 0.55;
+            e.strafeDir = e.z > (this.stage.zMin + this.stage.zMax) * 0.5 ? -1 : 1;
+          }
+        } else if (e.archetype === 'simons') {
+          // Simons (gold mohawk): patient mid-range counter-fighter who stalks & punishes
+          if (canCommit && r < 0.72) {
+            e.aiMode = 'approach';
+            e.aiTimer = 0.95;
+          } else {
+            e.aiMode = r < 0.6 ? 'stalk' : 'retreat';
+            e.aiTimer = 0.6 + Math.random() * 0.5;
+          }
+        } else {
+          // Bredd (classic pink mohawk punk): shifty pacing in & out, occasional Z-weave
+          if (canCommit && r < 0.65) {
+            e.aiMode = 'approach';
+            e.aiTimer = 0.95;
+          } else if (r < 0.45) {
+            e.aiMode = 'stalk';
+            e.aiTimer = 0.7 + Math.random() * 0.5;
+          } else if (r < 0.75) {
+            e.aiMode = 'sidestep';
+            e.aiTimer = 0.55;
+            e.strafeDir = e.z > (this.stage.zMin + this.stage.zMax) * 0.5 ? -1 : 1;
+          } else {
+            e.aiMode = 'retreat';
+            e.aiTimer = 0.5;
+          }
+        }
+      }
+
+      // 4. Execute Current Tactical Maneuver!
+      let moveX = 0;
+      let moveZ = 0;
+      const attackDist = e.isBoss ? 132 : e.archetype === 'goliath' ? 116 : 96;
+
+      if (e.aiMode === 'lineup_charge') {
+        // Andore / Boss Kage-Maru: position at 245..320px and match Z-lane, then CHARGE!
+        const chargeRange = e.isBoss ? 290 : 255;
+        const side = e.x < p.x ? -1 : 1;
+        const goalX = p.x + side * chargeRange;
+        const dxG = goalX - e.x;
+        const dzG = p.z - e.z;
+        if (absDx >= 175 && absDx <= 360 && absDz <= 28 && e.aiCooldown <= 0 && p.action !== 'down') {
+          e.action = 'windup';
+          e.actionTimer = 0;
+          e.actionDuration = e.isBoss ? 0.34 : 0.46;
+          continue;
+        }
+        const d = Math.hypot(dxG, dzG) || 1;
+        moveX = (dxG / d) * e.speed * 0.95;
+        moveZ = (dzG / d) * e.speed * 0.85;
+      } else if (e.aiMode === 'approach') {
+        const side = e.x < p.x ? -1 : 1;
+        const goalX = p.x + side * (attackDist - 8);
+        const dxG = goalX - e.x;
+        const dzG = p.z - e.z;
+        if (absDx <= attackDist + 22 && absDz <= 34 && e.aiCooldown <= 0 && p.action !== 'down') {
+          e.action = 'windup';
+          e.actionTimer = 0;
+          e.actionDuration = e.isBoss ? 0.3 : e.archetype === 'goliath' ? 0.42 : 0.34;
+          continue;
+        }
+        const d = Math.hypot(dxG, dzG) || 1;
+        const rushMult = e.archetype === 'dug' ? 1.18 : e.archetype === 'simons' ? 1.12 : 1.0;
+        moveX = (dxG / d) * e.speed * rushMult;
+        moveZ = (dzG / d) * e.speed * 0.78;
+      } else if (e.aiMode === 'retreat') {
+        // Backpedal away from KAI while keeping eyes locked on him!
+        const awayDir = e.x >= p.x ? 1 : -1;
+        const backSpeed = e.isBoss ? 1.45 : e.archetype === 'dug' ? 1.32 : e.archetype === 'simons' ? 1.2 : 1.05;
+        moveX = awayDir * e.speed * backSpeed;
+        // Slight vertical drift away from KAI's punch line
+        const midZ = (this.stage.zMin + this.stage.zMax) * 0.5;
+        const zAvoid = e.z >= p.z ? 1 : -1;
+        moveZ = (Math.abs(e.z - midZ) > 55 ? Math.sign(midZ - e.z) : zAvoid) * e.speed * 0.42;
+        // Stop backing up once comfortably out of reach
+        if (absDx > (e.isBoss ? 310 : e.archetype === 'dug' ? 265 : 210)) {
+          e.aiMode = e.archetype === 'simons' ? 'approach' : 'stalk';
+          e.aiTimer = 0.45;
+        }
+      } else if (e.aiMode === 'sidestep') {
+        // Z-axis vertical weave off KAI's horizontal attack line!
+        const awayX = absDx < 145 ? (e.x >= p.x ? 1 : -1) * e.speed * 0.45 : 0;
+        moveX = awayX;
+        moveZ = e.strafeDir * e.speed * 0.92;
+        if (e.z <= this.stage.zMin + 10) e.strafeDir = 1;
+        if (e.z >= this.stage.zMax - 10) e.strafeDir = -1;
+      } else if (e.aiMode === 'flank') {
+        // Circle around to preferredSide (e.g. behind KAI's back) while keeping wide Z-arc so they don't walk into KAI's fist!
+        const flankDist = e.isBoss ? 255 : 225;
+        const goalX = p.x + e.preferredSide * flankDist;
+        const crossingFront = Math.sign(goalX - e.x) === Math.sign(p.x - e.x) && absDx < 190;
+        const goalZ = crossingFront
+          ? p.z > (this.stage.zMin + this.stage.zMax) * 0.5
+            ? this.stage.zMin + 16
+            : this.stage.zMax - 16
+          : p.z + Math.sin(this.worldTime * 2.4 + e.pacePhase) * 34;
+        const dxG = goalX - e.x;
+        const dzG = goalZ - e.z;
+        const d = Math.hypot(dxG, dzG) || 1;
+        moveX = (dxG / d) * e.speed * 1.05;
+        moveZ = (dzG / d) * e.speed * 0.85;
+      } else {
+        // 'stalk': Classic Final Fight menacing in-and-out footwork pacing at mid-range!
+        const baseRange =
+          e.isBoss ? 260 : e.archetype === 'goliath' ? 235 : e.archetype === 'simons' ? 195 : 180;
+        const oscRange = baseRange + Math.sin(this.worldTime * 3.1 + e.pacePhase) * 44;
+        const goalX = p.x + e.preferredSide * oscRange;
+        const goalZ = p.z + Math.cos(this.worldTime * 2.1 + e.pacePhase) * 38;
+        const dxG = goalX - e.x;
+        const dzG = goalZ - e.z;
+        const d = Math.hypot(dxG, dzG);
+        if (d > 16) {
+          moveX = (dxG / d) * e.speed * 0.78;
+          moveZ = (dzG / d) * e.speed * 0.62;
+        }
+      }
+
+      if (Math.hypot(moveX, moveZ) > 12) {
         e.action = 'walk';
-        e.x += (moveDx / dist) * e.speed * dt;
-        e.z += (dzToP / dist) * (e.speed * 0.72) * dt;
+        e.x += moveX * dt;
+        e.z += moveZ * dt;
       } else {
         e.action = 'idle';
       }
 
-      // Soft separation between enemies so they never stack identically
+      // Soft separation between enemies so they spread naturally instead of overlapping
       for (const other of this.enemies) {
         if (other.id === e.id || other.dead) continue;
         const sx = e.x - other.x;
         const sz = e.z - other.z;
         const sd = Math.hypot(sx, sz);
-        if (sd > 0.1 && sd < 56) {
-          e.x += (sx / sd) * 70 * dt;
-          e.z += (sz / sd) * 45 * dt;
+        if (sd > 0.1 && sd < 72) {
+          e.x += (sx / sd) * 85 * dt;
+          e.z += (sz / sd) * 55 * dt;
         }
       }
 
-      // Keep spawned enemies walking cleanly inside the arena
+      // Keep enemies cleanly inside the arena & walkable floor
       if (this.lockX !== null) {
-        if (e.x < leftWall) e.x += e.speed * 1.1 * dt;
-        if (e.x > rightWall) e.x -= e.speed * 1.1 * dt;
+        if (e.x < leftWall) e.x = Math.min(leftWall, e.x + e.speed * 1.2 * dt);
+        if (e.x > rightWall) e.x = Math.max(rightWall, e.x - e.speed * 1.2 * dt);
       }
       e.z = Math.max(this.stage.zMin, Math.min(this.stage.zMax, e.z));
     }
@@ -1439,8 +1700,8 @@ export class HD2DBeatEmUpEngine {
         this.sound.play('just_guard');
         this.hitstopTimer = 0.075;
         this.triggerShake(0.16, 8);
-        this.spawnBurst(p.x + p.facing * 35, p.z - 140, '#00f2ff', true);
-        this.spawnSparks(p.x + p.facing * 35, p.z - 140, 16, '#ffe140');
+        this.spawnBurst(p.x + p.facing * 28, p.z - 168, '#ffe140', true);
+        this.spawnSparks(p.x + p.facing * 28, p.z - 168, 16, '#ffffff');
         this.spawnPopup(p.x, p.z - 225, 'JUST GUARD!', '#00f2ff', 1.25);
         p.hp = Math.min(p.maxHp, p.hp + 5);
         p.invulnTimer = 0.35;
@@ -1458,8 +1719,8 @@ export class HD2DBeatEmUpEngine {
         p.x += dir * 20;
         this.sound.play('guard_block');
         this.triggerShake(0.07, 4);
-        this.spawnBurst(p.x + p.facing * 32, p.z - 135, '#00f2ff', false);
-        this.spawnSparks(p.x + p.facing * 32, p.z - 135, 8, '#00f2ff');
+        this.spawnBurst(p.x + p.facing * 26, p.z - 165, '#ffffff', false);
+        this.spawnSparks(p.x + p.facing * 26, p.z - 165, 8, '#ffe140');
         this.spawnPopup(p.x, p.z - 210, 'GUARD!', '#7ef6ff', 0.95);
       }
       return;
@@ -2024,9 +2285,11 @@ export class HD2DBeatEmUpEngine {
       sx = 1 + b * 0.018;
       sy = 1 - b * 0.018;
     } else if (p.action === 'guard') {
-      sx = 0.94;
-      sy = 0.95;
-      rot = -0.06;
+      // Compact boxer peek-a-boo tuck — NO sci-fi shield bubble!
+      const b = Math.sin(p.animTime * 9);
+      sx = 1.02 + b * 0.01;
+      sy = 0.94 - b * 0.01;
+      rot = 0.03;
     } else if (p.action === 'walk') {
       const w = Math.sin(p.animTime * 15);
       bobY = Math.abs(w) * 9;
@@ -2062,33 +2325,8 @@ export class HD2DBeatEmUpEngine {
 
     this.drawSpriteAnchored(ctx, img, p.x, p.z - p.y - bobY, height, p.facing, sx, sy, rot);
 
-    // Glowing Cyan Energy Barrier Shield when Guarding (Left-Click)!
-    if (p.action === 'guard') {
-      ctx.save();
-      const pulse = 0.72 + Math.sin(this.worldTime * 18) * 0.16;
-      const gx = p.x + p.facing * 48 * dScale;
-      const gy = p.z - 128 * dScale;
-      ctx.translate(gx, gy);
-      ctx.scale(p.facing, 1);
-      ctx.shadowColor = '#00f2ff';
-      ctx.shadowBlur = 20;
-      const grad = ctx.createRadialGradient(-8, 0, 10, 0, 0, 88 * dScale);
-      grad.addColorStop(0, 'rgba(0, 242, 255, 0.14)');
-      grad.addColorStop(0.75, `rgba(0, 242, 255, ${0.38 * pulse})`);
-      grad.addColorStop(1, 'rgba(180, 255, 255, 0.85)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 34 * dScale, 92 * dScale, 0, -Math.PI * 0.55, Math.PI * 0.55);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = p.guardTime <= 0.24 ? '#ffe140' : '#7ef6ff';
-      ctx.lineWidth = p.guardTime <= 0.24 ? 4 : 2.5;
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Draw gleaming Plasma Katana in KAI's hand when equipped!
-    if (p.weapon === 'katana' && p.action !== 'down' && p.action !== 'hurt') {
+    // Draw gleaming Plasma Katana in KAI's hand when equipped (tucked during guard)!
+    if (p.weapon === 'katana' && p.action !== 'down' && p.action !== 'hurt' && p.action !== 'guard') {
       ctx.save();
       ctx.translate(p.x + p.facing * 42, p.z - p.y - 135);
       ctx.scale(p.facing, 1);
@@ -2120,6 +2358,8 @@ export class HD2DBeatEmUpEngine {
 
   private resolvePlayerSprite(p: PlayerEntity): SpriteKey {
     switch (p.action) {
+      case 'guard':
+        return 'kai_guard';
       case 'walk':
         return Math.floor(p.animTime * 9) % 2 === 0 ? 'kai_walk' : 'kai_idle';
       case 'attack1':

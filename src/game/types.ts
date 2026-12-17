@@ -82,6 +82,14 @@ export interface PlayerEntity {
   finisherToggle: number;
 }
 
+export type EnemyAiMode =
+  | 'stalk'
+  | 'approach'
+  | 'retreat'
+  | 'sidestep'
+  | 'flank'
+  | 'lineup_charge';
+
 export interface EnemyEntity {
   id: number;
   archetype: EnemyArchetype;
@@ -104,6 +112,12 @@ export interface EnemyEntity {
   actionTimer: number;
   actionDuration: number;
   aiCooldown: number;
+  aiMode: EnemyAiMode;
+  aiTimer: number;
+  evadeCooldown: number;
+  preferredSide: 1 | -1;
+  strafeDir: 1 | -1;
+  pacePhase: number;
   hitFlash: number;
   invulnTimer: number;
   didHit: boolean;

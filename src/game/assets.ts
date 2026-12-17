@@ -9,6 +9,7 @@ import kaiUpperUrl from '../assets/sprites/kai_upper.webp';
 import kaiKneeUrl from '../assets/sprites/kai_knee.webp';
 import kaiHurricaneUrl from '../assets/sprites/kai_hurricane.webp';
 import kaiHurtUrl from '../assets/sprites/kai_hurt.webp';
+import kaiGuardUrl from '../assets/sprites/kai_guard.webp';
 
 import breddIdleUrl from '../assets/sprites/bredd_idle.webp';
 import breddWalkUrl from '../assets/sprites/bredd_walk.webp';
@@ -49,6 +50,7 @@ export type SpriteKey =
   | 'kai_knee'
   | 'kai_hurricane'
   | 'kai_hurt'
+  | 'kai_guard'
   | 'bredd_idle'
   | 'bredd_walk'
   | 'bredd_punch'
@@ -92,6 +94,7 @@ const SPRITE_URLS: Record<SpriteKey, string> = {
   kai_knee: kaiKneeUrl,
   kai_hurricane: kaiHurricaneUrl,
   kai_hurt: kaiHurtUrl,
+  kai_guard: kaiGuardUrl,
   bredd_idle: breddIdleUrl,
   bredd_walk: breddWalkUrl,
   bredd_punch: breddPunchUrl,
