@@ -1,180 +1,190 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ja">
   <head>
     <meta charset="UTF-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
-    />
-    <title>NEON STREET RUMBLE — REBORN 3D</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>NEON STREET RUMBLE — HD-2D Final Fight Edition</title>
   </head>
   <body>
-    <div id="app">
-      <div id="canvas-host"></div>
-      <div id="callouts-layer" aria-hidden="true"></div>
-      <div class="scanline-overlay" aria-hidden="true"></div>
+    <div id="game-shell">
+      <canvas id="game-canvas"></canvas>
 
-      <!-- In-Game HUD -->
-      <header id="hud" class="hidden">
-        <div class="hud-left">
-          <div class="fighter-tag">
-            <span class="fighter-name">KAI // CYBER STRIKER</span>
-            <span id="stage-chip" class="stage-chip">STAGE 01</span>
+      <!-- Loading Overlay -->
+      <div id="loading-overlay" class="overlay visible">
+        <div class="loading-box">
+          <div class="arcade-kicker">HD-2D ARCADE ENGINE</div>
+          <div class="loading-title">LOADING ASSETS...</div>
+          <div class="loading-bar-bg">
+            <div id="loading-bar-fill" class="loading-bar-fill"></div>
           </div>
-          <div class="bar-wrap hp-wrap">
-            <div id="hp-fill" class="bar-fill hp-fill"></div>
-            <span id="hp-text" class="bar-label">HP 120 / 120</span>
+        </div>
+      </div>
+
+      <!-- Top Arcade HUD (1992 Final Fight HD-2D Style) -->
+      <header id="arcade-hud" class="arcade-hud hidden">
+        <!-- P1 KAI Panel -->
+        <div class="fighter-panel p1-panel">
+          <div class="portrait-frame p1-frame">
+            <img id="p1-portrait" alt="KAI" />
+            <span class="p1-badge">1P</span>
           </div>
-          <div class="bar-wrap od-wrap">
-            <div id="od-fill" class="bar-fill od-fill"></div>
-            <span id="od-text" class="bar-label">OVERDRIVE 35% [O]</span>
+          <div class="fighter-info">
+            <div class="fighter-top-row">
+              <span class="fighter-name">KAI</span>
+              <span id="hud-lives" class="hud-lives">x3</span>
+              <span id="hud-score" class="hud-score">000000</span>
+            </div>
+            <div class="hp-bar-outer">
+              <div class="hp-bar-red"></div>
+              <div id="p1-hp-fill" class="hp-bar-yellow"></div>
+            </div>
+            <div class="sub-status-row">
+              <span id="hud-hiscore" class="hud-hiscore">HI 000000</span>
+              <span id="hud-weapon" class="hud-weapon hidden">KATANA x12</span>
+              <span id="hud-grab-tip" class="hud-grab-tip hidden">J: KNEE / ←→+J: THROW!</span>
+            </div>
           </div>
-          <div id="status-badges" class="status-badges"></div>
         </div>
 
-        <div class="hud-center">
-          <div id="boss-hud" class="boss-hud hidden">
-            <div class="boss-head">
-              <span id="boss-name" class="boss-name">KAGE-MARU</span>
-              <span id="boss-phase" class="boss-phase"></span>
-            </div>
-            <div class="bar-wrap boss-hp-wrap">
-              <div id="boss-hp-fill" class="bar-fill boss-hp-fill"></div>
-            </div>
-            <div class="bar-wrap boss-stagger-wrap">
-              <div id="boss-stagger-fill" class="bar-fill boss-stagger-fill"></div>
-              <span class="bar-mini-label">STAGGER</span>
-            </div>
+        <!-- Center Arcade Timer & Controls -->
+        <div class="center-hud">
+          <div class="time-label">TIME</div>
+          <div id="hud-timer" class="time-value">99</div>
+          <div class="hud-mini-btns">
+            <button id="btn-mute" class="mini-btn" title="Mute (M)">🔊</button>
+            <button id="btn-pause" class="mini-btn" title="Pause (P)">⏸</button>
           </div>
-          <div id="wave-banner" class="wave-banner hidden"></div>
         </div>
 
-        <div class="hud-right">
-          <div class="score-panel">
-            <div class="score-row">
-              <span class="meta-label">SCORE</span>
-              <strong id="score-val">000000</strong>
+        <!-- Enemy Target Panel (Last-Hit Enemy / Boss / Bonus Car) -->
+        <div id="enemy-panel" class="fighter-panel enemy-panel invisible">
+          <div class="fighter-info enemy-info">
+            <div class="fighter-top-row enemy-top-row">
+              <span id="enemy-tag" class="enemy-tag hidden">BOSS</span>
+              <span id="enemy-name" class="fighter-name enemy-name">BREDD</span>
             </div>
-            <div class="score-row">
-              <span class="meta-label">BEST</span>
-              <span id="best-val">000000</span>
+            <div class="hp-bar-outer enemy-hp-outer">
+              <div class="hp-bar-red"></div>
+              <div id="enemy-hp-fill" class="hp-bar-yellow enemy-hp-fill"></div>
             </div>
-          </div>
-          <div id="style-box" class="style-box hidden">
-            <div id="style-rank" class="style-rank">D</div>
-            <div class="style-meta">
-              <span id="combo-val" class="combo-val">0 HIT</span>
-              <span id="style-label" class="style-label">DANGER</span>
+            <div class="sub-status-row enemy-sub-row">
+              <span id="enemy-hp-num" class="enemy-hp-num">72 / 72</span>
             </div>
           </div>
-          <div class="hud-controls">
-            <button id="btn-mute" class="icon-btn" title="Sound (M)">SFX ON</button>
-            <button id="btn-pause" class="icon-btn" title="Pause (P)">II</button>
+          <div class="portrait-frame enemy-frame">
+            <img id="enemy-portrait" alt="ENEMY" />
           </div>
         </div>
       </header>
 
-      <div id="go-arrow" class="go-arrow hidden">GO &rarr;</div>
+      <!-- Combo Counter -->
+      <div id="combo-badge" class="combo-badge hidden">
+        <span id="combo-num" class="combo-num">0</span>
+        <span class="combo-label">HITS!</span>
+      </div>
 
-      <!-- Compact PC control bar -->
-      <footer id="key-bar" class="key-bar hidden">
-        <span><b>WASD</b> MOVE</span>
-        <span><b>J</b> COMBO</span>
-        <span><b>K</b> JUMP</span>
-        <span><b>L</b> UPPER</span>
-        <span><b>I</b> BLITZ</span>
-        <span class="key-parry"><b>SPACE</b> PARRY / DODGE</span>
-        <span class="key-od"><b>O</b> OVERDRIVE</span>
-        <span><b>P</b> PAUSE</span>
-      </footer>
+      <!-- Blinking GO >>> Prompt -->
+      <div id="go-arrow" class="go-arrow hidden">
+        <div class="go-word">GO!</div>
+        <div class="go-chevrons">▶▶▶</div>
+      </div>
+
+      <!-- Stage / Boss / Clear Center Banner -->
+      <div id="stage-banner" class="stage-banner hidden">
+        <div id="banner-main" class="banner-main">STAGE 1</div>
+        <div id="banner-sub" class="banner-sub">SHINJUKU NEON ALLEY</div>
+      </div>
 
       <!-- Title Overlay -->
-      <section id="title-screen" class="overlay">
+      <div id="title-overlay" class="overlay hidden">
         <div class="title-card">
-          <p class="eyebrow">WEBGL 3D CYBERPUNK BELT-ACTION // REBORN EDITION</p>
-          <h1 class="neon-title">NEON STREET<br /><span>RUMBLE</span></h1>
-          <p class="tagline">
-            雨のネオン街を駆け抜け、敵の赤い閃光を弾く <b>PERFECT PARRY</b> と空中コンボで 3 大ボスを撃破せよ。
+          <div class="arcade-kicker">1992 ARCADE SPIRIT × HD-2D REBORN</div>
+          <h1 class="game-logo">
+            <span class="logo-neon">NEON STREET</span>
+            <span class="logo-rumble">RUMBLE</span>
+          </h1>
+          <p class="title-tagline">
+            掴み→連続膝蹴り→投げ巻き込み・メガクラッシュ・三角飛び・車破壊ボーナスステージ搭載
           </p>
 
-          <div class="diff-selector" role="group" aria-label="Difficulty">
-            <button class="diff-btn" data-diff="casual">CASUAL</button>
-            <button class="diff-btn active" data-diff="arcade">ARCADE</button>
-            <button class="diff-btn" data-diff="cybergod">CYBER-GOD</button>
+          <div class="title-actions">
+            <button id="btn-start-arcade" class="arcade-btn primary">
+              ▶ START ARCADE (STAGE 1 → BONUS → STAGE 2)
+            </button>
+            <div class="stage-select-row">
+              <button class="arcade-btn stage-pill" data-stage="0">STAGE 1: 新宿裏路地</button>
+              <button class="arcade-btn stage-pill bonus-pill" data-stage="2">BONUS: 車破壊</button>
+              <button class="arcade-btn stage-pill" data-stage="1">STAGE 2: 地下鉄車内</button>
+            </div>
           </div>
-
-          <button id="btn-start" class="cta-btn">ENTER THE STREET</button>
-
-          <div class="title-best">HIGH SCORE: <strong id="title-best-val">000000</strong></div>
 
           <div class="controls-grid">
-            <div><kbd>WASD / ↑↓←→</kbd> 8方向ベルト移動</div>
-            <div><kbd>J</kbd> 3段コンボ / 空中飛び蹴り</div>
-            <div><kbd>K</kbd> ジャンプ</div>
-            <div><kbd>L</kbd> アッパーカット（打ち上げ＆盾破壊）</div>
-            <div><kbd>I</kbd> ネオン突進（貫通＆盾破壊）</div>
-            <div><kbd>SPACE / SHIFT</kbd> ジャストパリィ＆回避ステップ</div>
-            <div><kbd>O / E</kbd> OVERDRIVE 必殺乱舞</div>
-            <div><kbd>P / M</kbd> ポーズ / 音声ミュート</div>
+            <div><kbd>WASD</kbd>/<kbd>↑↓←→</kbd> 移動・接近で自動掴み</div>
+            <div><kbd>J</kbd>/<kbd>Z</kbd> 4連コンボ / 武器拾う / 膝蹴り</div>
+            <div><kbd>←→</kbd>+<kbd>J</kbd> 掴み投げ（敵を巻き込む！）</div>
+            <div><kbd>K</kbd>/<kbd>X</kbd> ジャンプ / 画面端で三角飛び</div>
+            <div><kbd>Space</kbd> or <kbd>J+K</kbd> メガクラッシュ (無敵回転)</div>
+            <div><kbd>L</kbd> 昇龍アッパー　<kbd>I</kbd> ダッシュ強襲</div>
           </div>
         </div>
-      </section>
+      </div>
 
-      <!-- Pause / Settings Overlay -->
-      <section id="pause-screen" class="overlay hidden">
+      <!-- Pause Overlay -->
+      <div id="pause-overlay" class="overlay hidden">
         <div class="modal-card">
-          <h2>PAUSED</h2>
-          <div class="settings-list">
-            <label>
-              <span>BGM VOLUME</span>
-              <input id="rng-bgm" type="range" min="0" max="100" value="34" />
-            </label>
-            <label>
-              <span>SFX VOLUME</span>
-              <input id="rng-sfx" type="range" min="0" max="100" value="65" />
-            </label>
+          <h2 class="modal-title">PAUSED</h2>
+          <div class="volume-row">
+            <label for="bgm-slider">BGM</label>
+            <input id="bgm-slider" type="range" min="0" max="100" value="34" />
           </div>
-          <div class="modal-actions">
-            <button id="btn-resume" class="cta-btn">RESUME</button>
-            <button id="btn-restart-pause" class="sec-btn">RESTART</button>
-            <button id="btn-quit" class="sec-btn danger">TITLE SCREEN</button>
+          <div class="volume-row">
+            <label for="sfx-slider">SFX</label>
+            <input id="sfx-slider" type="range" min="0" max="100" value="72" />
+          </div>
+          <div class="modal-buttons">
+            <button id="btn-resume" class="arcade-btn primary">RESUME</button>
+            <button id="btn-restart" class="arcade-btn">RESTART</button>
+            <button id="btn-title" class="arcade-btn">TITLE SCREEN</button>
           </div>
         </div>
-      </section>
+      </div>
 
-      <!-- Game Over / Victory Overlay -->
-      <section id="result-screen" class="overlay hidden">
-        <div class="modal-card">
-          <p id="result-eyebrow" class="eyebrow">SIGNAL LOST</p>
-          <h2 id="result-title">GAME OVER</h2>
-          <div id="result-record" class="new-record hidden">NEW HIGH SCORE!</div>
-          <div class="result-stats">
-            <div><span>FINAL SCORE</span><strong id="res-score">0</strong></div>
-            <div><span>HIGH SCORE</span><strong id="res-best">0</strong></div>
-            <div><span>ENEMIES KO</span><strong id="res-kills">0</strong></div>
-            <div><span>PERFECT PARRIES</span><strong id="res-parries">0</strong></div>
-          </div>
-          <div class="modal-actions">
-            <button id="btn-retry" class="cta-btn">PLAY AGAIN [R]</button>
-            <button id="btn-result-title" class="sec-btn">TITLE SCREEN</button>
+      <!-- Continue Overlay -->
+      <div id="continue-overlay" class="overlay hidden">
+        <div class="modal-card continue-card">
+          <div class="arcade-kicker">INSERT COIN</div>
+          <h2 class="modal-title">CONTINUE?</h2>
+          <div id="continue-count" class="continue-count">9</div>
+          <div id="continue-credits" class="continue-credits">CREDITS: 3</div>
+          <button id="btn-continue" class="arcade-btn primary">PRESS J / CLICK TO CONTINUE</button>
+        </div>
+      </div>
+
+      <!-- Victory / Game Over Overlay -->
+      <div id="result-overlay" class="overlay hidden">
+        <div class="modal-card result-card">
+          <div id="result-kicker" class="arcade-kicker">ALL STAGES CLEARED!</div>
+          <h2 id="result-title" class="modal-title">VICTORY!</h2>
+          <div id="result-score" class="result-score">SCORE: 000000</div>
+          <div id="result-hiscore" class="result-hiscore">HI-SCORE: 000000</div>
+          <div class="modal-buttons">
+            <button id="btn-play-again" class="arcade-btn primary">PLAY AGAIN</button>
+            <button id="btn-result-title" class="arcade-btn">TITLE SCREEN</button>
           </div>
         </div>
-      </section>
+      </div>
 
-      <!-- Touch Controls for Mobile -->
-      <div id="touch-ui" class="touch-ui hidden">
+      <!-- Touch / Mobile Arcade Controls -->
+      <div id="touch-controls" class="touch-controls hidden">
         <div id="stick-zone" class="stick-zone">
-          <div class="stick-base">
-            <div id="stick-knob" class="stick-knob"></div>
-          </div>
+          <div id="stick-knob" class="stick-knob"></div>
         </div>
-        <div class="touch-actions">
-          <button class="t-btn t-parry" data-action="parry">PARRY</button>
-          <button class="t-btn t-jump" data-action="jump">JUMP</button>
-          <button class="t-btn t-atk" data-action="attack">ATK</button>
-          <button class="t-btn t-sp" data-action="uppercut">UPPER</button>
-          <button class="t-btn t-sp" data-action="dash">BLITZ</button>
-          <button class="t-btn t-od" data-action="overdrive">OD</button>
+        <div class="touch-btn-pad">
+          <button class="touch-btn btn-crash" data-action="parry">CRASH</button>
+          <button class="touch-btn btn-upper" data-action="uppercut">UPPER</button>
+          <button class="touch-btn btn-dash" data-action="dash">DASH</button>
+          <button class="touch-btn btn-jump" data-action="jump">JUMP</button>
+          <button class="touch-btn btn-atk" data-action="attack">ATK</button>
         </div>
       </div>
     </div>

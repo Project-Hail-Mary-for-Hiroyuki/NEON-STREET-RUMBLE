@@ -1,189 +1,182 @@
 import './styles.css';
-import { GameEngine, type HudSnapshot } from './game/engine';
-import type { Difficulty } from './game/types';
+import { PORTRAIT_URLS } from './game/assets';
+import { HD2DBeatEmUpEngine } from './game/engine';
+import type { HudSnapshot, StageId } from './game/types';
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+function byId<T extends HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`Missing element #${id}`);
+  return el as T;
+}
 
-const host = $<HTMLDivElement>('canvas-host');
-const calloutsLayer = $<HTMLDivElement>('callouts-layer');
-const hudEl = $<HTMLElement>('hud');
-const keyBar = $<HTMLElement>('key-bar');
-const touchUi = $<HTMLDivElement>('touch-ui');
+const canvas = byId<HTMLCanvasElement>('game-canvas');
+const loadingOverlay = byId<HTMLDivElement>('loading-overlay');
+const loadingFill = byId<HTMLDivElement>('loading-bar-fill');
+const arcadeHud = byId<HTMLElement>('arcade-hud');
+const p1Portrait = byId<HTMLImageElement>('p1-portrait');
+const p1HpFill = byId<HTMLDivElement>('p1-hp-fill');
+const hudLives = byId<HTMLSpanElement>('hud-lives');
+const hudScore = byId<HTMLSpanElement>('hud-score');
+const hudHiScore = byId<HTMLSpanElement>('hud-hiscore');
+const hudWeapon = byId<HTMLSpanElement>('hud-weapon');
+const hudGrabTip = byId<HTMLSpanElement>('hud-grab-tip');
+const hudTimer = byId<HTMLDivElement>('hud-timer');
+const btnMute = byId<HTMLButtonElement>('btn-mute');
+const btnPause = byId<HTMLButtonElement>('btn-pause');
 
-const titleScreen = $<HTMLElement>('title-screen');
-const pauseScreen = $<HTMLElement>('pause-screen');
-const resultScreen = $<HTMLElement>('result-screen');
+const enemyPanel = byId<HTMLDivElement>('enemy-panel');
+const enemyTag = byId<HTMLSpanElement>('enemy-tag');
+const enemyName = byId<HTMLSpanElement>('enemy-name');
+const enemyHpFill = byId<HTMLDivElement>('enemy-hp-fill');
+const enemyHpNum = byId<HTMLSpanElement>('enemy-hp-num');
+const enemyPortrait = byId<HTMLImageElement>('enemy-portrait');
 
-const hpFill = $<HTMLDivElement>('hp-fill');
-const hpText = $<HTMLSpanElement>('hp-text');
-const odFill = $<HTMLDivElement>('od-fill');
-const odText = $<HTMLSpanElement>('od-text');
-const stageChip = $<HTMLSpanElement>('stage-chip');
-const statusBadges = $<HTMLDivElement>('status-badges');
+const comboBadge = byId<HTMLDivElement>('combo-badge');
+const comboNum = byId<HTMLSpanElement>('combo-num');
+const goArrow = byId<HTMLDivElement>('go-arrow');
+const stageBanner = byId<HTMLDivElement>('stage-banner');
+const bannerMain = byId<HTMLDivElement>('banner-main');
+const bannerSub = byId<HTMLDivElement>('banner-sub');
 
-const bossHud = $<HTMLDivElement>('boss-hud');
-const bossName = $<HTMLSpanElement>('boss-name');
-const bossPhase = $<HTMLSpanElement>('boss-phase');
-const bossHpFill = $<HTMLDivElement>('boss-hp-fill');
-const bossStaggerFill = $<HTMLDivElement>('boss-stagger-fill');
-const waveBanner = $<HTMLDivElement>('wave-banner');
-const goArrow = $<HTMLDivElement>('go-arrow');
+const titleOverlay = byId<HTMLDivElement>('title-overlay');
+const pauseOverlay = byId<HTMLDivElement>('pause-overlay');
+const continueOverlay = byId<HTMLDivElement>('continue-overlay');
+const continueCount = byId<HTMLDivElement>('continue-count');
+const continueCredits = byId<HTMLDivElement>('continue-credits');
+const resultOverlay = byId<HTMLDivElement>('result-overlay');
+const resultKicker = byId<HTMLDivElement>('result-kicker');
+const resultTitle = byId<HTMLHeadingElement>('result-title');
+const resultScore = byId<HTMLDivElement>('result-score');
+const resultHiScore = byId<HTMLDivElement>('result-hiscore');
+const touchControls = byId<HTMLDivElement>('touch-controls');
 
-const scoreVal = $<HTMLElement>('score-val');
-const bestVal = $<HTMLElement>('best-val');
-const titleBestVal = $<HTMLElement>('title-best-val');
-const styleBox = $<HTMLDivElement>('style-box');
-const styleRank = $<HTMLDivElement>('style-rank');
-const comboVal = $<HTMLSpanElement>('combo-val');
-const styleLabel = $<HTMLSpanElement>('style-label');
+p1Portrait.src = PORTRAIT_URLS.kai;
+let lastEnemyPortraitKey = '';
 
-const btnMute = $<HTMLButtonElement>('btn-mute');
-const btnPause = $<HTMLButtonElement>('btn-pause');
-const btnStart = $<HTMLButtonElement>('btn-start');
-const btnResume = $<HTMLButtonElement>('btn-resume');
-const btnRestartPause = $<HTMLButtonElement>('btn-restart-pause');
-const btnQuit = $<HTMLButtonElement>('btn-quit');
-const btnRetry = $<HTMLButtonElement>('btn-retry');
-const btnResultTitle = $<HTMLButtonElement>('btn-result-title');
+const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
 
-const rngBgm = $<HTMLInputElement>('rng-bgm');
-const rngSfx = $<HTMLInputElement>('rng-sfx');
-
-const resultEyebrow = $<HTMLParagraphElement>('result-eyebrow');
-const resultTitle = $<HTMLHeadingElement>('result-title');
-const resultRecord = $<HTMLDivElement>('result-record');
-const resScore = $<HTMLElement>('res-score');
-const resBest = $<HTMLElement>('res-best');
-const resKills = $<HTMLElement>('res-kills');
-const resParries = $<HTMLElement>('res-parries');
-
-const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-let selectedDifficulty: Difficulty = 'arcade';
-
-function padScore(n: number) {
+function formatScore(n: number): string {
   return String(Math.max(0, Math.floor(n))).padStart(6, '0');
 }
 
-function renderHud(hud: HudSnapshot) {
-  const inGame = hud.state === 'playing' || hud.state === 'paused' || hud.state === 'stage_clear';
-  hudEl.classList.toggle('hidden', !inGame);
-  keyBar.classList.toggle('hidden', !inGame || isTouch);
-  touchUi.classList.toggle('hidden', !(hud.state === 'playing' && isTouch));
+function updateHud(h: HudSnapshot) {
+  loadingOverlay.classList.toggle('hidden', h.phase !== 'loading');
+  loadingFill.style.width = `${Math.round(h.loadProgress * 100)}%`;
 
-  titleScreen.classList.toggle('hidden', hud.state !== 'title');
-  pauseScreen.classList.toggle('hidden', hud.state !== 'paused');
-  resultScreen.classList.toggle('hidden', hud.state !== 'gameover' && hud.state !== 'victory');
+  const inAction =
+    h.phase === 'playing' ||
+    h.phase === 'paused' ||
+    h.phase === 'stage_clear' ||
+    h.phase === 'continue';
 
-  titleBestVal.textContent = padScore(hud.bestScore);
+  arcadeHud.classList.toggle('hidden', !inAction);
+  titleOverlay.classList.toggle('hidden', h.phase !== 'title');
+  pauseOverlay.classList.toggle('hidden', h.phase !== 'paused');
+  continueOverlay.classList.toggle('hidden', h.phase !== 'continue');
+  resultOverlay.classList.toggle('hidden', h.phase !== 'victory' && h.phase !== 'gameover');
 
-  if (hud.state === 'gameover' || hud.state === 'victory') {
-    resultEyebrow.textContent =
-      hud.state === 'victory' ? 'ALL SECTORS LIBERATED' : 'NEURAL LINK SEVERED';
-    resultTitle.textContent = hud.state === 'victory' ? 'MISSION COMPLETE' : 'GAME OVER';
-    resultRecord.classList.toggle('hidden', !hud.newRecord);
-    resScore.textContent = padScore(hud.score);
-    resBest.textContent = padScore(hud.bestScore);
-    resKills.textContent = String(hud.killsCount);
-    resParries.textContent = String(hud.parriesCount);
+  if (isTouchDevice) {
+    touchControls.classList.toggle('hidden', h.phase !== 'playing');
   }
 
-  if (!inGame) {
-    calloutsLayer.innerHTML = '';
-    return;
-  }
+  // Player 1 HUD
+  const hpPct = Math.max(0, Math.min(100, (h.hp / h.maxHp) * 100));
+  p1HpFill.style.width = `${hpPct}%`;
+  hudLives.textContent = `x${Math.max(0, h.lives)}`;
+  hudScore.textContent = formatScore(h.score);
+  hudHiScore.textContent = `HI ${formatScore(h.hiScore)}`;
+  hudTimer.textContent = String(Math.max(0, h.timer)).padStart(2, '0');
+  btnMute.textContent = h.muted ? '🔇' : '🔊';
 
-  // Player bars
-  const hpPct = Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100));
-  hpFill.style.width = `${hpPct}%`;
-  hpFill.classList.toggle('low', hpPct <= 30);
-  hpText.textContent = `HP ${hud.hp} / ${hud.maxHp}`;
-
-  const odPct = Math.max(0, Math.min(100, hud.overdrive));
-  odFill.style.width = `${odPct}%`;
-  odFill.classList.toggle('ready', odPct >= 100);
-  odText.textContent = odPct >= 100 ? 'OVERDRIVE READY!! [O]' : `OVERDRIVE ${odPct}%`;
-
-  stageChip.textContent = `STAGE 0${hud.stageIndex + 1} // ${hud.difficulty.toUpperCase()}`;
-
-  const pills: string[] = [];
-  if (hud.parryReady) pills.push('<span class="status-pill">COUNTER READY [J]</span>');
-  if (hud.overclockTimer > 0)
-    pills.push(`<span class="status-pill">OVERCLOCK ${hud.overclockTimer.toFixed(1)}s</span>`);
-  statusBadges.innerHTML = pills.join('');
-
-  // Boss HUD
-  if (hud.boss) {
-    bossHud.classList.remove('hidden');
-    bossName.textContent = hud.boss.name;
-    bossPhase.textContent = hud.boss.phase2 ? 'PHASE 2 // AWAKENED' : 'BOSS';
-    bossHpFill.style.width = `${(hud.boss.hp / hud.boss.maxHp) * 100}%`;
-    bossStaggerFill.style.width = `${(hud.boss.stagger / hud.boss.maxStagger) * 100}%`;
+  if (h.weapon === 'katana') {
+    hudWeapon.classList.remove('hidden');
+    hudWeapon.textContent = `KATANA x${h.weaponHits}`;
   } else {
-    bossHud.classList.add('hidden');
+    hudWeapon.classList.add('hidden');
   }
+  hudGrabTip.classList.toggle('hidden', !h.grabbing);
 
-  // Wave Banner & GO Arrow
-  if (hud.banner) {
-    waveBanner.textContent = hud.banner;
-    waveBanner.classList.remove('hidden');
+  // Last-Hit Enemy HUD (Classic Final Fight signature!)
+  if (h.targetEnemy) {
+    enemyPanel.classList.remove('invisible');
+    enemyName.textContent = h.targetEnemy.name;
+    enemyTag.classList.toggle('hidden', !h.targetEnemy.isBoss);
+    const ePct = Math.max(0, Math.min(100, (h.targetEnemy.hp / h.targetEnemy.maxHp) * 100));
+    enemyHpFill.style.width = `${ePct}%`;
+    enemyHpNum.textContent = `${Math.ceil(h.targetEnemy.hp)} / ${h.targetEnemy.maxHp}`;
+    if (lastEnemyPortraitKey !== h.targetEnemy.portrait) {
+      lastEnemyPortraitKey = h.targetEnemy.portrait;
+      enemyPortrait.src = PORTRAIT_URLS[h.targetEnemy.portrait];
+    }
   } else {
-    waveBanner.classList.add('hidden');
+    enemyPanel.classList.add('invisible');
   }
-  goArrow.classList.toggle('hidden', !hud.showGo);
 
-  // Score & Stylish Rank
-  scoreVal.textContent = padScore(hud.score);
-  bestVal.textContent = padScore(hud.bestScore);
-  btnMute.textContent = hud.muted ? 'SFX OFF' : 'SFX ON';
-
-  if (hud.combo >= 1) {
-    styleBox.classList.remove('hidden');
-    styleBox.style.borderRightColor = hud.styleRank.color;
-    styleRank.textContent = hud.styleRank.rank;
-    styleRank.style.color = hud.styleRank.color;
-    comboVal.textContent = `${hud.combo} HIT`;
-    styleLabel.textContent = hud.styleRank.label;
+  // Combo Badge
+  if (h.combo >= 2 && h.phase === 'playing') {
+    comboBadge.classList.remove('hidden');
+    comboNum.textContent = String(h.combo);
   } else {
-    styleBox.classList.add('hidden');
+    comboBadge.classList.add('hidden');
   }
 
-  // Floating 3D-projected callouts
-  calloutsLayer.innerHTML = hud.callouts
-    .map(
-      (c) =>
-        `<div class="callout${c.big ? ' big' : ''}" style="left:${c.x.toFixed(0)}px;top:${c.y.toFixed(0)}px;color:${c.color};opacity:${c.alpha.toFixed(2)}">${c.text}</div>`
-    )
-    .join('');
+  // Blinking GO >>> Prompt
+  goArrow.classList.toggle('hidden', !h.goPrompt || h.phase !== 'playing');
+
+  // Stage / Warning / Clear Banner
+  if (h.bannerTimer > 0 && (h.phase === 'playing' || h.phase === 'stage_clear')) {
+    stageBanner.classList.remove('hidden');
+    bannerMain.textContent = h.bannerText;
+    bannerSub.textContent = h.bannerSub;
+  } else {
+    stageBanner.classList.add('hidden');
+  }
+
+  // Continue
+  if (h.phase === 'continue') {
+    continueCount.textContent = String(Math.max(0, h.continueTimer));
+    continueCredits.textContent = `CREDITS: ${h.credits}`;
+  }
+
+  // Victory / Game Over
+  if (h.phase === 'victory' || h.phase === 'gameover') {
+    resultKicker.textContent =
+      h.phase === 'victory' ? 'ALL STAGES CLEARED — SHINJUKU SAVED!' : 'OUT OF CREDITS';
+    resultTitle.textContent = h.phase === 'victory' ? 'VICTORY!' : 'GAME OVER';
+    resultScore.textContent = `SCORE: ${formatScore(h.score)}`;
+    resultHiScore.textContent = `HI-SCORE: ${formatScore(h.hiScore)}`;
+  }
 }
 
-const engine = new GameEngine(host, renderHud);
-engine.input.bindVirtualControls(touchUi);
+const engine = new HD2DBeatEmUpEngine(canvas, updateHud);
+engine.input.bindVirtualControls(touchControls);
 
-// Difficulty buttons
-const diffBtns = document.querySelectorAll<HTMLButtonElement>('.diff-btn');
-diffBtns.forEach((btn) => {
+// Bind UI buttons
+byId<HTMLButtonElement>('btn-start-arcade').addEventListener('click', () => engine.startNewGame(0));
+document.querySelectorAll<HTMLButtonElement>('[data-stage]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    const diff = btn.dataset.diff as Difficulty;
-    selectedDifficulty = diff;
-    diffBtns.forEach((b) => b.classList.toggle('active', b === btn));
-    engine.saveSettings({ difficulty: diff });
+    const sid = Number(btn.dataset.stage) as StageId;
+    engine.startNewGame(sid);
   });
 });
 
-btnStart.addEventListener('click', () => engine.startNewGame(selectedDifficulty));
 btnMute.addEventListener('click', () => engine.toggleMute());
 btnPause.addEventListener('click', () => engine.togglePause());
-btnResume.addEventListener('click', () => engine.togglePause());
-btnRestartPause.addEventListener('click', () => engine.startNewGame(selectedDifficulty));
-btnQuit.addEventListener('click', () => engine.quitToTitle());
-btnRetry.addEventListener('click', () => engine.startNewGame(selectedDifficulty));
-btnResultTitle.addEventListener('click', () => engine.quitToTitle());
+byId<HTMLButtonElement>('btn-resume').addEventListener('click', () => engine.togglePause());
+byId<HTMLButtonElement>('btn-restart').addEventListener('click', () => engine.startNewGame());
+byId<HTMLButtonElement>('btn-title').addEventListener('click', () => engine.returnToTitle());
+byId<HTMLButtonElement>('btn-continue').addEventListener('click', () => engine.useContinue());
+byId<HTMLButtonElement>('btn-play-again').addEventListener('click', () => engine.startNewGame(0));
+byId<HTMLButtonElement>('btn-result-title').addEventListener('click', () => engine.returnToTitle());
 
-rngBgm.addEventListener('input', () => engine.saveSettings({ bgm: Number(rngBgm.value) / 100 }));
-rngSfx.addEventListener('input', () => engine.saveSettings({ sfx: Number(rngSfx.value) / 100 }));
+const bgmSlider = byId<HTMLInputElement>('bgm-slider');
+const sfxSlider = byId<HTMLInputElement>('sfx-slider');
+bgmSlider.addEventListener('input', () => engine.sound.setBgmVolume(Number(bgmSlider.value) / 100));
+sfxSlider.addEventListener('input', () => engine.sound.setSfxVolume(Number(sfxSlider.value) / 100));
 
+// Enter key starts game cleanly on title screen
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Enter' && !titleScreen.classList.contains('hidden')) {
-    engine.startNewGame(selectedDifficulty);
+  if (e.code === 'Enter' && !titleOverlay.classList.contains('hidden')) {
+    engine.startNewGame(0);
   }
 });

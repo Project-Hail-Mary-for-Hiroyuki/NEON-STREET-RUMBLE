@@ -1,22 +1,25 @@
 export type SfxKind =
   | 'hit_light'
   | 'hit_heavy'
+  | 'grab'
+  | 'knee'
+  | 'throw'
+  | 'katana'
   | 'uppercut'
   | 'dash'
   | 'jump'
-  | 'parry'
-  | 'dodge'
-  | 'guard_block'
-  | 'guard_break'
+  | 'megacrash'
   | 'player_hit'
-  | 'laser'
-  | 'shuriken'
+  | 'prop_break'
+  | 'car_hit'
   | 'explosion'
   | 'pickup'
-  | 'overdrive'
+  | 'coin'
   | 'boss_warning'
-  | 'thunder'
+  | 'ko'
   | 'stage_clear';
+
+export type BgmMode = 'stage1' | 'stage2' | 'bonus' | 'boss';
 
 export class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -25,15 +28,17 @@ export class SoundEngine {
   private sfxGain: GainNode | null = null;
   private muted = false;
   private bgmVolume = 0.34;
-  private sfxVolume = 0.65;
+  private sfxVolume = 0.72;
   private bgmTimer: number | null = null;
   private step = 0;
-  private bossMode = false;
+  private bgmMode: BgmMode = 'stage1';
   private running = false;
 
   public unlock() {
     if (!this.ctx) {
-      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AC =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AC) return;
       this.ctx = new AC();
       this.masterGain = this.ctx.createGain();
@@ -78,9 +83,9 @@ export class SoundEngine {
     }
   }
 
-  public setBossMode(active: boolean) {
-    if (this.bossMode === active) return;
-    this.bossMode = active;
+  public setBgmMode(mode: BgmMode) {
+    if (this.bgmMode === mode) return;
+    this.bgmMode = mode;
     if (this.running) {
       this.stopBgm();
       this.startBgm();
@@ -91,7 +96,13 @@ export class SoundEngine {
     this.unlock();
     if (this.running) return;
     this.running = true;
-    const bpm = this.bossMode ? 142 : 124;
+    const bpmMap: Record<BgmMode, number> = {
+      stage1: 128,
+      stage2: 138,
+      bonus: 148,
+      boss: 150,
+    };
+    const bpm = bpmMap[this.bgmMode];
     const stepMs = (60 / bpm / 4) * 1000;
     this.bgmTimer = window.setInterval(() => this.playBgmStep(), stepMs);
   }
@@ -110,11 +121,23 @@ export class SoundEngine {
     const s = this.step % 32;
     this.step++;
 
-    // Driving dark synthwave bassline (D minor / Phrygian for boss)
-    const bassNotes = this.bossMode
-      ? [73.42, 73.42, 77.78, 73.42, 87.31, 73.42, 98.0, 92.5, 73.42, 73.42, 110.0, 98.0, 87.31, 77.78, 73.42, 65.41]
-      : [73.42, 73.42, 73.42, 87.31, 98.0, 98.0, 87.31, 82.41, 65.41, 65.41, 73.42, 82.41, 87.31, 87.31, 82.41, 73.42];
-    const bassFreq = bassNotes[Math.floor(s / 2) % bassNotes.length];
+    // 1992 Capcom CPS-1 / SFC Final Fight inspired FM-synth grooves
+    const bassTables: Record<BgmMode, number[]> = {
+      stage1: [82.41, 82.41, 98.0, 82.41, 110.0, 98.0, 82.41, 73.42, 65.41, 65.41, 73.42, 82.41, 98.0, 98.0, 110.0, 98.0],
+      stage2: [73.42, 73.42, 87.31, 73.42, 98.0, 98.0, 110.0, 98.0, 87.31, 87.31, 98.0, 87.31, 73.42, 82.41, 87.31, 65.41],
+      bonus: [110.0, 110.0, 130.81, 146.83, 164.81, 146.83, 130.81, 110.0, 98.0, 98.0, 110.0, 130.81, 146.83, 164.81, 196.0, 146.83],
+      boss: [73.42, 73.42, 77.78, 73.42, 87.31, 73.42, 110.0, 103.83, 73.42, 73.42, 98.0, 87.31, 77.78, 73.42, 69.3, 65.41],
+    };
+
+    const leadTables: Record<BgmMode, number[]> = {
+      stage1: [329.63, 0, 392.0, 440.0, 493.88, 0, 440.0, 392.0, 329.63, 293.66, 329.63, 0, 392.0, 440.0, 523.25, 493.88],
+      stage2: [293.66, 349.23, 440.0, 0, 523.25, 440.0, 392.0, 349.23, 293.66, 0, 349.23, 392.0, 440.0, 523.25, 587.33, 523.25],
+      bonus: [440.0, 523.25, 587.33, 659.25, 587.33, 523.25, 440.0, 0, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 659.25, 587.33],
+      boss: [293.66, 311.13, 440.0, 466.16, 440.0, 349.23, 311.13, 293.66, 587.33, 0, 466.16, 440.0, 349.23, 311.13, 349.23, 293.66],
+    };
+
+    // Slap-style FM bass
+    const bassFreq = bassTables[this.bgmMode][Math.floor(s / 2) % 16];
     if (s % 2 === 0) {
       const osc = this.ctx.createOscillator();
       const filter = this.ctx.createBiquadFilter();
@@ -122,9 +145,28 @@ export class SoundEngine {
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(bassFreq, now);
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(this.bossMode ? 900 : 620, now);
-      filter.frequency.exponentialRampToValueAtTime(140, now + 0.16);
-      gain.gain.setValueAtTime(0.24, now);
+      filter.frequency.setValueAtTime(this.bgmMode === 'boss' ? 1100 : 820, now);
+      filter.frequency.exponentialRampToValueAtTime(160, now + 0.14);
+      gain.gain.setValueAtTime(0.26, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.bgmGain);
+      osc.start(now);
+      osc.stop(now + 0.17);
+    }
+
+    // Arcade brass/square melody lead
+    const leadFreq = leadTables[this.bgmMode][Math.floor(s / 2) % 16];
+    if (s % 2 === 0 && leadFreq > 0) {
+      const osc = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
+      const gain = this.ctx.createGain();
+      osc.type = this.bgmMode === 'boss' ? 'sawtooth' : 'square';
+      osc.frequency.setValueAtTime(leadFreq, now);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(2200, now);
+      gain.gain.setValueAtTime(0.085, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
       osc.connect(filter);
       filter.connect(gain);
@@ -133,46 +175,30 @@ export class SoundEngine {
       osc.stop(now + 0.19);
     }
 
-    // Neon arpeggio lead
-    const arpScale = this.bossMode
-      ? [293.66, 311.13, 349.23, 440.0, 466.16, 587.33, 440.0, 349.23]
-      : [293.66, 349.23, 440.0, 523.25, 587.33, 523.25, 440.0, 349.23];
-    if (s % 2 === 1 || (this.bossMode && s % 4 === 2)) {
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(arpScale[s % arpScale.length], now);
-      gain.gain.setValueAtTime(0.08, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-      osc.connect(gain);
-      gain.connect(this.bgmGain);
-      osc.start(now);
-      osc.stop(now + 0.15);
-    }
-
-    // Punchy synthwave kick on 0, 4, 8, 12...
-    if (s % 4 === 0) {
+    // Kick drum
+    if (s % 4 === 0 || (this.bgmMode === 'stage2' && s % 16 === 10)) {
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(135, now);
-      osc.frequency.exponentialRampToValueAtTime(36, now + 0.12);
-      gain.gain.setValueAtTime(0.38, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      osc.frequency.setValueAtTime(145, now);
+      osc.frequency.exponentialRampToValueAtTime(38, now + 0.11);
+      gain.gain.setValueAtTime(0.4, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
       osc.connect(gain);
       gain.connect(this.bgmGain);
       osc.start(now);
-      osc.stop(now + 0.15);
+      osc.stop(now + 0.13);
     }
 
-    // Gated snare on 4, 12, 20, 28
+    // Punchy arcade snare
     if (s % 8 === 4) {
-      this.playNoise(now, 0.11, 0.14, 1400, this.bgmGain);
+      this.playNoise(now, 0.1, 0.16, 1300, this.bgmGain);
+      this.tone(now, 210, 120, 0.06, 'triangle', 0.12, this.bgmGain);
     }
 
-    // Hi-hat ticks
-    if (s % 2 === 0) {
-      this.playNoise(now, 0.03, 0.04, 6500, this.bgmGain);
+    // Hi-hat / subway rail chug
+    if (s % 2 === 1) {
+      this.playNoise(now, 0.028, this.bgmMode === 'stage2' ? 0.07 : 0.045, 6200, this.bgmGain);
     }
   }
 
@@ -211,100 +237,105 @@ export class SoundEngine {
 
     switch (kind) {
       case 'hit_light': {
-        this.tone(now, 210, 68, 0.09, 'triangle', 0.36, dest);
-        this.playNoise(now, 0.05, 0.18, 1200, dest);
+        // Classic crisp Capcom slap-punch impact
+        this.tone(now, 260, 62, 0.08, 'triangle', 0.44, dest);
+        this.playNoise(now, 0.055, 0.28, 950, dest);
         break;
       }
       case 'hit_heavy': {
-        this.tone(now, 165, 38, 0.18, 'sawtooth', 0.45, dest);
-        this.tone(now, 95, 32, 0.22, 'sine', 0.5, dest);
-        this.playNoise(now, 0.11, 0.28, 700, dest);
+        this.tone(now, 185, 34, 0.18, 'sawtooth', 0.52, dest);
+        this.tone(now, 105, 28, 0.22, 'sine', 0.58, dest);
+        this.playNoise(now, 0.12, 0.36, 620, dest);
+        break;
+      }
+      case 'grab': {
+        this.tone(now, 140, 210, 0.07, 'square', 0.22, dest);
+        this.playNoise(now, 0.04, 0.14, 1500, dest);
+        break;
+      }
+      case 'knee': {
+        this.tone(now, 220, 52, 0.11, 'sawtooth', 0.46, dest);
+        this.playNoise(now, 0.07, 0.26, 800, dest);
+        break;
+      }
+      case 'throw': {
+        this.tone(now, 460, 130, 0.22, 'sawtooth', 0.34, dest);
+        this.playNoise(now, 0.16, 0.22, 1600, dest);
+        break;
+      }
+      case 'katana': {
+        this.tone(now, 2100, 680, 0.12, 'sawtooth', 0.32, dest);
+        this.tone(now, 3200, 1400, 0.09, 'triangle', 0.24, dest);
+        this.playNoise(now, 0.08, 0.26, 3600, dest);
         break;
       }
       case 'uppercut': {
-        this.tone(now, 180, 740, 0.22, 'sawtooth', 0.32, dest);
-        this.playNoise(now, 0.14, 0.22, 1800, dest);
+        this.tone(now, 180, 820, 0.22, 'sawtooth', 0.36, dest);
+        this.playNoise(now, 0.14, 0.24, 1800, dest);
         break;
       }
       case 'dash': {
-        this.tone(now, 520, 140, 0.16, 'sawtooth', 0.24, dest);
-        this.playNoise(now, 0.14, 0.2, 2200, dest);
+        this.tone(now, 540, 150, 0.15, 'sawtooth', 0.26, dest);
+        this.playNoise(now, 0.13, 0.22, 2200, dest);
         break;
       }
       case 'jump': {
-        this.tone(now, 190, 460, 0.12, 'sine', 0.2, dest);
+        this.tone(now, 200, 480, 0.11, 'sine', 0.22, dest);
         break;
       }
-      case 'parry': {
-        // Sekiro-style crisp metallic clang + sub bass time-slow drop
-        this.tone(now, 1980, 1420, 0.34, 'triangle', 0.35, dest);
-        this.tone(now, 2940, 2280, 0.26, 'sine', 0.28, dest);
-        this.tone(now, 3720, 3100, 0.18, 'square', 0.12, dest);
-        this.tone(now, 130, 36, 0.28, 'sine', 0.48, dest);
-        this.playNoise(now, 0.06, 0.25, 3800, dest);
-        break;
-      }
-      case 'dodge': {
-        this.tone(now, 420, 820, 0.09, 'sine', 0.18, dest);
-        this.playNoise(now, 0.08, 0.14, 2800, dest);
-        break;
-      }
-      case 'guard_block': {
-        this.tone(now, 640, 420, 0.11, 'square', 0.22, dest);
-        break;
-      }
-      case 'guard_break': {
-        this.tone(now, 920, 180, 0.32, 'sawtooth', 0.4, dest);
-        this.tone(now, 140, 40, 0.3, 'sine', 0.5, dest);
-        this.playNoise(now, 0.2, 0.3, 900, dest);
+      case 'megacrash': {
+        this.tone(now, 240, 920, 0.26, 'sawtooth', 0.42, dest);
+        this.tone(now + 0.06, 480, 180, 0.28, 'square', 0.28, dest);
+        this.playNoise(now, 0.26, 0.32, 1400, dest);
         break;
       }
       case 'player_hit': {
-        this.tone(now, 140, 48, 0.18, 'sawtooth', 0.42, dest);
-        this.playNoise(now, 0.1, 0.26, 500, dest);
+        this.tone(now, 145, 44, 0.19, 'sawtooth', 0.46, dest);
+        this.playNoise(now, 0.11, 0.28, 520, dest);
         break;
       }
-      case 'laser': {
-        this.tone(now, 1400, 340, 0.14, 'sawtooth', 0.22, dest);
+      case 'prop_break': {
+        this.tone(now, 160, 46, 0.2, 'square', 0.36, dest);
+        this.playNoise(now, 0.18, 0.34, 700, dest);
         break;
       }
-      case 'shuriken': {
-        this.tone(now, 1100, 620, 0.08, 'triangle', 0.18, dest);
-        this.playNoise(now, 0.05, 0.12, 3400, dest);
+      case 'car_hit': {
+        // Metallic crunch + glass shatter
+        this.tone(now, 420, 95, 0.14, 'square', 0.38, dest);
+        this.tone(now, 1650, 840, 0.09, 'triangle', 0.24, dest);
+        this.playNoise(now, 0.12, 0.34, 2400, dest);
         break;
       }
       case 'explosion': {
-        this.tone(now, 110, 26, 0.45, 'sawtooth', 0.55, dest);
-        this.playNoise(now, 0.42, 0.38, 250, dest);
+        this.tone(now, 115, 24, 0.48, 'sawtooth', 0.58, dest);
+        this.playNoise(now, 0.45, 0.42, 220, dest);
         break;
       }
       case 'pickup': {
-        this.tone(now, 523.25, 659.25, 0.1, 'triangle', 0.25, dest);
-        this.tone(now + 0.08, 659.25, 1046.5, 0.16, 'triangle', 0.25, dest);
+        this.tone(now, 523.25, 659.25, 0.09, 'triangle', 0.3, dest);
+        this.tone(now + 0.08, 659.25, 1046.5, 0.16, 'triangle', 0.3, dest);
         break;
       }
-      case 'overdrive': {
-        this.tone(now, 220, 880, 0.35, 'sawtooth', 0.38, dest);
-        this.tone(now + 0.12, 440, 1320, 0.4, 'triangle', 0.32, dest);
-        this.tone(now + 0.05, 95, 34, 0.5, 'sine', 0.55, dest);
-        this.playNoise(now + 0.1, 0.35, 0.3, 1200, dest);
+      case 'coin': {
+        this.tone(now, 987.77, 987.77, 0.07, 'square', 0.22, dest);
+        this.tone(now + 0.07, 1318.51, 1318.51, 0.22, 'square', 0.22, dest);
         break;
       }
       case 'boss_warning': {
         for (let i = 0; i < 3; i++) {
-          this.tone(now + i * 0.26, 360, 180, 0.2, 'sawtooth', 0.32, dest);
+          this.tone(now + i * 0.25, 390, 190, 0.19, 'sawtooth', 0.36, dest);
         }
         break;
       }
-      case 'thunder': {
-        this.tone(now, 88, 28, 0.65, 'sawtooth', 0.35, dest);
-        this.playNoise(now, 0.6, 0.28, 180, dest);
+      case 'ko': {
+        this.tone(now, 320, 58, 0.42, 'sawtooth', 0.46, dest);
+        this.playNoise(now, 0.24, 0.32, 420, dest);
         break;
       }
       case 'stage_clear': {
-        const notes = [523.25, 659.25, 783.99, 1046.5];
+        const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
         notes.forEach((n, idx) => {
-          this.tone(now + idx * 0.1, n, n, 0.26, 'triangle', 0.28, dest);
+          this.tone(now + idx * 0.095, n, n, 0.24, 'square', 0.2, dest);
         });
         break;
       }
