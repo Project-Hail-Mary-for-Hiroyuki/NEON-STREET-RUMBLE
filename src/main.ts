@@ -19,8 +19,12 @@ const hudLives = byId<HTMLSpanElement>('hud-lives');
 const hudScore = byId<HTMLSpanElement>('hud-score');
 const hudHiScore = byId<HTMLSpanElement>('hud-hiscore');
 const hudWeapon = byId<HTMLSpanElement>('hud-weapon');
+const hudCarryTip = byId<HTMLSpanElement>('hud-carry-tip');
 const hudGuardTip = byId<HTMLSpanElement>('hud-guard-tip');
 const hudGrabTip = byId<HTMLSpanElement>('hud-grab-tip');
+const bottomBossHud = byId<HTMLDivElement>('bottom-boss-hud');
+const bottomBossName = byId<HTMLSpanElement>('bottom-boss-name');
+const bottomBossFill = byId<HTMLDivElement>('bottom-boss-fill');
 const hudTimer = byId<HTMLDivElement>('hud-timer');
 const btnMute = byId<HTMLButtonElement>('btn-mute');
 const btnPause = byId<HTMLButtonElement>('btn-pause');
@@ -97,6 +101,23 @@ function updateHud(h: HudSnapshot) {
   }
   hudGrabTip.classList.toggle('hidden', !h.grabbing);
   hudGuardTip.classList.toggle('hidden', !h.guarding);
+  if (h.carrying) {
+    hudCarryTip.classList.remove('hidden');
+    hudCarryTip.textContent =
+      h.carrying === 'crate' ? '木箱持ち上げ中！左クリックで投げ！' : 'ドラム缶持ち上げ中！左クリックで投げ！';
+  } else {
+    hudCarryTip.classList.add('hidden');
+  }
+
+  // Dragon's Crown style Bottom Boss HP Bar
+  if (h.activeBoss && h.phase === 'playing') {
+    bottomBossHud.classList.remove('hidden');
+    bottomBossName.textContent = h.activeBoss.name;
+    const bPct = Math.max(0, Math.min(100, (h.activeBoss.hp / h.activeBoss.maxHp) * 100));
+    bottomBossFill.style.width = `${bPct}%`;
+  } else {
+    bottomBossHud.classList.add('hidden');
+  }
 
   // Last-Hit Enemy HUD (Classic Final Fight signature!)
   if (h.targetEnemy) {

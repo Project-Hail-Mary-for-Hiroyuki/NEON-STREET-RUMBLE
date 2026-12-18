@@ -41,13 +41,14 @@ export class InputManager {
       if (el && (el.closest('button') || el.closest('input') || el.closest('.modal-card') || el.closest('.title-card'))) {
         return;
       }
-      if (e.button === 2) {
+      if (e.button === 0) {
+        e.preventDefault();
+        if (!this.mouseLeftHeld) this.mouseLeftPressed = true;
+        this.mouseLeftHeld = true;
+      } else if (e.button === 2) {
         e.preventDefault();
         if (!this.mouseRightHeld) this.mouseRightPressed = true;
         this.mouseRightHeld = true;
-      } else if (e.button === 0) {
-        if (!this.mouseLeftHeld) this.mouseLeftPressed = true;
-        this.mouseLeftHeld = true;
       }
     });
 
@@ -82,9 +83,9 @@ export class InputManager {
 
   public triggerAction(action: 'attack' | 'guard' | 'jump' | 'pause') {
     if (action === 'attack') {
-      this.mouseRightPressed = true;
-    } else if (action === 'guard') {
       this.mouseLeftPressed = true;
+    } else if (action === 'guard') {
+      this.mouseRightPressed = true;
     } else if (action === 'jump') {
       this.pressed.add('Space');
     } else if (action === 'pause') {
@@ -141,10 +142,10 @@ export class InputManager {
     const snap: InputSnapshot = {
       moveX,
       moveZ,
-      attackPressed: this.mouseRightPressed || keyAtkPressed,
-      attackHeld: this.mouseRightHeld || this.touchAttackHeld || keyAtkHeld,
-      guardPressed: this.mouseLeftPressed || keyGuardPressed,
-      guardHeld: this.mouseLeftHeld || this.touchGuardHeld || keyGuardHeld,
+      attackPressed: this.mouseLeftPressed || keyAtkPressed,
+      attackHeld: this.mouseLeftHeld || this.touchAttackHeld || keyAtkHeld,
+      guardPressed: this.mouseRightPressed || keyGuardPressed,
+      guardHeld: this.mouseRightHeld || this.touchGuardHeld || keyGuardHeld,
       jump: this.pressed.has('Space') || this.pressed.has('KeyK') || this.pressed.has('KeyX'),
       pause: this.pressed.has('KeyP') || this.pressed.has('Escape'),
       restart: this.pressed.has('KeyR'),

@@ -45,9 +45,10 @@
             </div>
             <div class="sub-status-row">
               <span id="hud-hiscore" class="hud-hiscore">HI 000000</span>
-              <span id="hud-weapon" class="hud-weapon hidden">KATANA x16</span>
+              <span id="hud-weapon" class="hud-weapon hidden">KATANA x24</span>
+              <span id="hud-carry-tip" class="hud-carry-tip hidden">持ち上げ中！左クリックで投げ！</span>
               <span id="hud-guard-tip" class="hud-guard-tip hidden">GUARDING</span>
-              <span id="hud-grab-tip" class="hud-grab-tip hidden">右クリック: 膝蹴り→投げ！</span>
+              <span id="hud-grab-tip" class="hud-grab-tip hidden">左クリック: 膝蹴り→投げ！</span>
             </div>
           </div>
         </div>
@@ -101,6 +102,17 @@
         <div id="banner-sub" class="banner-sub">SHINJUKU NEON ALLEY</div>
       </div>
 
+      <!-- Dragon's Crown Style Ornate Bottom Boss HP Bar -->
+      <div id="bottom-boss-hud" class="bottom-boss-hud hidden">
+        <div class="boss-hud-header">
+          <span class="boss-emblem">BOSS</span>
+          <span id="bottom-boss-name" class="bottom-boss-name">KAGE-MARU</span>
+        </div>
+        <div class="boss-bar-frame">
+          <div id="bottom-boss-fill" class="boss-bar-fill"></div>
+        </div>
+      </div>
+
       <!-- Title Overlay -->
       <div id="title-overlay" class="overlay hidden">
         <div class="title-card">
@@ -110,24 +122,27 @@
             <span class="logo-rumble">RUMBLE</span>
           </h1>
           <p class="title-tagline">
-            掴み→連続膝蹴り→投げ巻き込み・メガクラッシュ・三角飛び・車破壊ボーナスステージ搭載
+            全6ステージ！刀の5段斬り＆撫で斬り・木箱/ドラム缶持ち上げ投げ・ボクサーガード搭載
           </p>
 
           <div class="title-actions">
             <button id="btn-start-arcade" class="arcade-btn primary">
-              ▶ START ARCADE (STAGE 1 → BONUS → STAGE 2)
+              ▶ START FULL ARCADE (全6ステージ連続攻略)
             </button>
             <div class="stage-select-row">
               <button class="arcade-btn stage-pill" data-stage="0">STAGE 1: 新宿裏路地</button>
               <button class="arcade-btn stage-pill bonus-pill" data-stage="2">BONUS: 車破壊</button>
-              <button class="arcade-btn stage-pill" data-stage="1">STAGE 2: 地下鉄車内</button>
+              <button class="arcade-btn stage-pill" data-stage="1">STAGE 2: 地下鉄</button>
+              <button class="arcade-btn stage-pill" data-stage="3">STAGE 3: 湾岸埠頭</button>
+              <button class="arcade-btn stage-pill" data-stage="4">STAGE 4: 高層EV</button>
+              <button class="arcade-btn stage-pill boss-pill" data-stage="5">FINAL: 天空城</button>
             </div>
           </div>
 
           <div class="controls-grid">
             <div><kbd>WASD</kbd> / <kbd>↑↓←→</kbd> 移動・自動掴み・武器自動装備</div>
-            <div><kbd>右クリック</kbd> 全攻撃＆自動連鎖コンボ（長押しOK！）</div>
-            <div><kbd>左クリック</kbd> 防御ガード ／ 直前押しでジャストガード</div>
+            <div><kbd>左クリック</kbd> 攻撃自動連鎖 ／ 木箱・ドラム缶持ち上げ＆投げ</div>
+            <div><kbd>右クリック</kbd> ボクサーガード ／ 直前押しでジャストガード</div>
             <div><kbd>Space</kbd> / <kbd>K</kbd> ジャンプ ／ 画面端で三角飛び</div>
           </div>
         </div>

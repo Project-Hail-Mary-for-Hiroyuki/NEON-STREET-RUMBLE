@@ -15,10 +15,12 @@ import type {
   PlayerEntity,
   PortraitKey,
   PropEntity,
+  PropKind,
   SlashArc,
   SparkParticle,
   StageId,
   TargetHudInfo,
+  ThrownPropEntity,
 } from './types';
 
 const LOGICAL_W = 1280;
@@ -32,6 +34,17 @@ interface PendingSpawn {
   side: 'left' | 'right';
   z: number;
   timer: number;
+  dropIn?: boolean;
+}
+
+interface EmberParticle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  alpha: number;
+  color: string;
 }
 
 interface Afterimage {
@@ -74,7 +87,8 @@ export class HD2DBeatEmUpEngine {
 
   private phase: GamePhase = 'loading';
   private loadProgress = 0;
-  private stageOrder: StageId[] = [0, 2, 1]; // Stage 1 -> Bonus Car Smash -> Stage 2 Subway!
+  // Full 6-stage arcade campaign: Alley -> Bonus Car -> Subway -> Bayside Docks -> Glass Elevator -> Shogun Castle!
+  private stageOrder: StageId[] = [0, 2, 1, 3, 4, 5];
   private stageOrderIndex = 0;
   private stage: StageConfig = STAGES[0];
 
@@ -88,6 +102,7 @@ export class HD2DBeatEmUpEngine {
   private player: PlayerEntity;
   private enemies: EnemyEntity[] = [];
   private props: PropEntity[] = [];
+  private thrownProps: ThrownPropEntity[] = [];
   private pickups: PickupEntity[] = [];
   private bonusCar: BonusCarEntity | null = null;
   private popups: ImpactPopup[] = [];
@@ -97,6 +112,8 @@ export class HD2DBeatEmUpEngine {
   private afterimages: Afterimage[] = [];
   private smoke: SmokePuff[] = [];
   private rain: RainDrop[] = [];
+  private embers: EmberParticle[] = [];
+  private elevatorFloor = 12;
 
   private targetEnemy: TargetHudInfo | null = null;
   private targetEnemyTimer = 0;
@@ -135,6 +152,7 @@ export class HD2DBeatEmUpEngine {
 
     this.player = this.createInitialPlayer();
     this.initRain();
+    this.initEmbers();
     this.handleResize();
     window.addEventListener('resize', this.handleResize);
     this.emitHud();
@@ -175,6 +193,21 @@ export class HD2DBeatEmUpEngine {
     }
   }
 
+  private initEmbers() {
+    this.embers = [];
+    for (let i = 0; i < 42; i++) {
+      this.embers.push({
+        x: Math.random() * LOGICAL_W,
+        y: Math.random() * LOGICAL_H,
+        vx: -18 - Math.random() * 28,
+        vy: -22 - Math.random() * 44,
+        size: 2.5 + Math.random() * 4,
+        alpha: 0.4 + Math.random() * 0.55,
+        color: i % 3 === 0 ? '#ff6fa8' : i % 2 === 0 ? '#ffd047' : '#ff6a2b',
+      });
+    }
+  }
+
   private createInitialPlayer(): PlayerEntity {
     return {
       x: 240,
@@ -204,6 +237,7 @@ export class HD2DBeatEmUpEngine {
       weapon: 'none',
       weaponHits: 0,
       weaponDropHits: 0,
+      carriedProp: null,
       animTime: 0,
       flashTimer: 0,
       wallJumpUsed: false,
@@ -289,7 +323,9 @@ export class HD2DBeatEmUpEngine {
     this.waveActive = false;
     this.pendingSpawns = [];
     this.enemies = [];
+    this.thrownProps = [];
     this.pickups = [];
+    this.elevatorFloor = 12;
     this.popups = [];
     this.sparks = [];
     this.bursts = [];
@@ -314,6 +350,7 @@ export class HD2DBeatEmUpEngine {
     this.player.action = 'idle';
     this.player.actionTimer = 0;
     this.player.grabTargetId = null;
+    this.player.carriedProp = null;
     this.player.guardTime = 0;
     this.player.invulnTimer = 1.2;
     this.player.hp = Math.min(this.player.maxHp, this.player.hp + 35);
@@ -473,9 +510,14 @@ export class HD2DBeatEmUpEngine {
     this.updatePlayer(dt, snap);
     this.updateEnemies(dt);
     this.updatePropsAndPickups(dt);
+    this.updateThrownProps(dt);
     this.updateBonusCar(dt);
     this.updateCamera(dt);
     this.updateEffects(dt);
+    if (this.stage.hasEmbers) this.updateEmbers(dt);
+    if (this.stage.isElevator) {
+      this.elevatorFloor = Math.min(88, 12 + this.waveIndex * 28 + Math.floor((this.worldTime * 1.8) % 24));
+    }
 
     // Emit HUD at ~20Hz for smooth bars
     this.hudEmitAccum += dt;
@@ -503,6 +545,7 @@ export class HD2DBeatEmUpEngine {
           side: s.side,
           z: s.z,
           timer: s.delay,
+          dropIn: s.dropIn,
         }));
         if (nextWave.banner) {
           this.showBanner(nextWave.banner, nextWave.isBossWave ? 'DEFEAT THE STAGE BOSS!' : '', 2.3);
@@ -520,7 +563,7 @@ export class HD2DBeatEmUpEngine {
       if (this.pendingSpawns[i].timer <= 0) {
         const sp = this.pendingSpawns[i];
         this.pendingSpawns.splice(i, 1);
-        this.spawnEnemy(sp.archetype, sp.name, sp.side, sp.z);
+        this.spawnEnemy(sp.archetype, sp.name, sp.side, sp.z, sp.dropIn);
       }
     }
 
@@ -540,16 +583,28 @@ export class HD2DBeatEmUpEngine {
           this.stageClearDelay = 3.2;
           this.emitHud();
         } else {
-          this.goPrompt = true;
+          this.goPrompt = !this.stage.isElevator;
           this.sound.play('pickup');
         }
       }
     }
   }
 
-  private spawnEnemy(archetype: EnemyArchetype, displayName: string, side: 'left' | 'right', z: number) {
+  private spawnEnemy(
+    archetype: EnemyArchetype,
+    displayName: string,
+    side: 'left' | 'right',
+    z: number,
+    dropIn = false
+  ) {
     const camLeft = this.lockX ?? this.cameraX;
-    const x = side === 'left' ? camLeft - 70 : camLeft + LOGICAL_W + 70;
+    const x = dropIn
+      ? side === 'left'
+        ? camLeft + 220 + Math.random() * 140
+        : camLeft + LOGICAL_W - 220 - Math.random() * 140
+      : side === 'left'
+        ? camLeft - 70
+        : camLeft + LOGICAL_W + 70;
     const stats: Record<
       EnemyArchetype,
       { hp: number; speed: number; damage: number; scale: number; portrait: PortraitKey; isBoss: boolean }
@@ -558,7 +613,7 @@ export class HD2DBeatEmUpEngine {
       dug: { hp: 64, speed: 205, damage: 9, scale: 0.98, portrait: 'dug', isBoss: false },
       simons: { hp: 82, speed: 185, damage: 12, scale: 1.02, portrait: 'simons', isBoss: false },
       goliath: { hp: 165, speed: 140, damage: 18, scale: 1.18, portrait: 'goliath', isBoss: false },
-      kagemaru: { hp: 290, speed: 215, damage: 16, scale: 1.14, portrait: 'kagemaru', isBoss: true },
+      kagemaru: { hp: 310, speed: 215, damage: 16, scale: 1.14, portrait: 'kagemaru', isBoss: true },
     };
     const st = stats[archetype];
     const enemy: EnemyEntity = {
@@ -569,10 +624,10 @@ export class HD2DBeatEmUpEngine {
       isBoss: st.isBoss,
       x,
       z: Math.max(this.stage.zMin, Math.min(this.stage.zMax, z)),
-      y: 0,
+      y: dropIn ? 480 : 0,
       vx: 0,
       vz: 0,
-      vy: 0,
+      vy: dropIn ? -120 : 0,
       facing: side === 'left' ? 1 : -1,
       hp: st.hp,
       maxHp: st.hp,
@@ -684,7 +739,8 @@ export class HD2DBeatEmUpEngine {
       p.action !== 'hurt' &&
       p.action !== 'down' &&
       p.action !== 'megacrash' &&
-      p.action !== 'uppercut'
+      p.action !== 'uppercut' &&
+      !p.carriedProp
     ) {
       this.releaseGrab();
       if (p.action !== 'guard') {
@@ -756,6 +812,7 @@ export class HD2DBeatEmUpEngine {
       p.action === 'attack3' ||
       p.action === 'attack4' ||
       isKatanaSlash ||
+      p.action === 'lift_throw' ||
       p.action === 'grab_knee' ||
       p.action === 'grab_throw' ||
       p.action === 'uppercut' ||
@@ -930,8 +987,9 @@ export class HD2DBeatEmUpEngine {
     }
 
     // Grounded movement (Idle / Walk)
-    const speedX = 335;
-    const speedZ = 205;
+    const carryMult = p.carriedProp ? 0.78 : 1.0;
+    const speedX = 335 * carryMult;
+    const speedZ = 205 * carryMult;
     p.vx = snap.moveX * speedX;
     p.vz = snap.moveZ * speedZ;
     p.x += p.vx * dt;
@@ -945,8 +1003,8 @@ export class HD2DBeatEmUpEngine {
 
     p.action = Math.hypot(p.vx, p.vz) > 15 ? 'walk' : 'idle';
 
-    // Auto-Grapple Check (Walk right into a standing non-boss enemy!)
-    if (Math.abs(snap.moveX) > 0.2 && !wantsAttack) {
+    // Auto-Grapple Check (Only when not carrying a heavy object overhead!)
+    if (!p.carriedProp && Math.abs(snap.moveX) > 0.2 && !wantsAttack) {
       for (const e of this.enemies) {
         if (
           e.dead ||
@@ -978,13 +1036,20 @@ export class HD2DBeatEmUpEngine {
       }
     }
 
-    // Unified Right-Click Auto-Chaining Attack!
-    if (wantsAttack) {
+    // Unified Right-Click Action: Hurl Carried Object / Lift Crate or Drum Overhead / Auto-Chain Combo!
+    if (p.carriedProp && snap.attackPressed) {
+      this.throwCarriedProp();
+      return;
+    }
+    if (!p.carriedProp && snap.attackPressed && p.weapon === 'none') {
+      if (this.tryLiftNearbyProp()) return;
+    }
+    if (!p.carriedProp && wantsAttack) {
       this.startAutoChainAttack(snap.moveX);
       return;
     }
 
-    if (snap.jump) {
+    if (!p.carriedProp && snap.jump) {
       this.startJump(snap.moveX);
       return;
     }
@@ -1380,6 +1445,19 @@ export class HD2DBeatEmUpEngine {
       e.animTime += dt;
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
       if (e.invulnTimer > 0) e.invulnTimer = Math.max(0, e.invulnTimer - dt);
+
+      // Handle vertical drop-in spawns (Stage 4 Glass Elevator!) and prevent any mid-air float
+      if (e.action !== 'thrown' && e.action !== 'knockdown' && (e.y > 0 || e.vy !== 0)) {
+        e.y += e.vy * dt;
+        e.vy -= GRAVITY * dt;
+        if (e.y <= 0) {
+          e.y = 0;
+          e.vy = 0;
+          this.spawnSparks(e.x, e.z - 8, 8, '#00f2ff');
+          this.triggerShake(0.06, 3);
+        }
+        continue;
+      }
 
       // Thrown enemy bowls over other enemies like real Final Fight!
       if (e.action === 'thrown') {
@@ -1864,6 +1942,14 @@ export class HD2DBeatEmUpEngine {
       return;
     }
 
+    // If KAI gets hit while carrying a crate/drum overhead, drop & shatter it!
+    if (p.carriedProp) {
+      const dropped = p.carriedProp;
+      p.carriedProp = null;
+      this.spawnWoodSplinters(p.x, p.z - 160, dropped.kind);
+      this.spawnPickup(dropped.drop, p.x - dir * 40, p.z);
+    }
+
     this.releaseGrab();
     p.hp = Math.max(0, p.hp - dmg);
     p.flashTimer = 0.18;
@@ -1936,8 +2022,166 @@ export class HD2DBeatEmUpEngine {
     if (prop.hp <= 0) {
       prop.broken = true;
       this.addScore(300);
-      this.spawnBurst(prop.x, prop.z - 75, '#ff9d2e', true);
+      this.spawnBurst(prop.x, prop.z - 75, prop.kind === 'drum' ? '#ff5722' : '#ff9d2e', true);
+      this.spawnWoodSplinters(prop.x, prop.z - 70, prop.kind);
       this.spawnPickup(prop.drop, prop.x, prop.z);
+    }
+  }
+
+  private tryLiftNearbyProp(): boolean {
+    const p = this.player;
+    for (const prop of this.props) {
+      if (prop.broken) continue;
+      if (Math.abs(prop.x - p.x) <= 95 && Math.abs(prop.z - p.z) <= 52) {
+        prop.broken = true;
+        p.carriedProp = { kind: prop.kind, drop: prop.drop };
+        this.sound.play('grab');
+        this.spawnPopup(
+          p.x,
+          p.z - 255,
+          prop.kind === 'crate' ? 'LIFT CRATE!' : 'LIFT DRUM!',
+          '#ffe140',
+          1.05
+        );
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private throwCarriedProp() {
+    const p = this.player;
+    if (!p.carriedProp) return;
+    const carried = p.carriedProp;
+    p.carriedProp = null;
+    p.action = 'lift_throw';
+    p.actionTimer = 0;
+    p.actionDuration = 0.28;
+    this.sound.play('throw');
+    this.triggerShake(0.1, 5);
+    this.spawnPopup(
+      p.x + p.facing * 50,
+      p.z - 220,
+      carried.kind === 'crate' ? 'CRATE HURL!' : 'BARREL BLAST!',
+      '#ff9d2e',
+      1.15
+    );
+    this.thrownProps.push({
+      id: this.nextEntityId++,
+      kind: carried.kind,
+      drop: carried.drop,
+      x: p.x + p.facing * 48,
+      z: p.z,
+      y: 155,
+      vx: p.facing * 790,
+      vy: 150,
+      rot: 0,
+      hitIds: new Set(),
+      life: 1.5,
+    });
+  }
+
+  private updateThrownProps(dt: number) {
+    const camLeft = this.lockX ?? this.cameraX;
+    for (let i = this.thrownProps.length - 1; i >= 0; i--) {
+      const tp = this.thrownProps[i];
+      tp.x += tp.vx * dt;
+      tp.y += tp.vy * dt;
+      tp.vy -= GRAVITY * 0.65 * dt;
+      tp.rot += Math.sign(tp.vx) * 11 * dt;
+      tp.life -= dt;
+
+      let shattered = false;
+
+      // Smash through every enemy in its trajectory!
+      for (const e of this.enemies) {
+        if (e.dead || tp.hitIds.has(e.id)) continue;
+        if (Math.abs(e.x - tp.x) < 92 && Math.abs(e.z - tp.z) < 62) {
+          tp.hitIds.add(e.id);
+          const dmg = tp.kind === 'drum' ? 54 : 46;
+          this.applyDamageToEnemy(
+            e,
+            dmg,
+            true,
+            Math.sign(tp.vx) * 560,
+            450,
+            tp.kind === 'drum' ? 'BOOM!' : 'CRUSH!'
+          );
+          if (tp.kind === 'drum') {
+            shattered = true;
+            // Barrel blast splashes nearby enemies too!
+            for (const other of this.enemies) {
+              if (other.id === e.id || other.dead || tp.hitIds.has(other.id)) continue;
+              if (Math.abs(other.x - tp.x) < 165 && Math.abs(other.z - tp.z) < 82) {
+                tp.hitIds.add(other.id);
+                this.applyDamageToEnemy(other, 32, true, Math.sign(other.x - tp.x || 1) * 480, 420, 'BLAST!');
+              }
+            }
+          }
+        }
+      }
+
+      // Bonus car smash!
+      if (this.bonusCar && !this.bonusCar.destroyed && !tp.hitIds.has(-999)) {
+        if (Math.abs(this.bonusCar.x - tp.x) < 230 && Math.abs(this.bonusCar.z - tp.z) < 75) {
+          tp.hitIds.add(-999);
+          this.hitBonusCar(65, tp.x, tp.z - 105);
+          shattered = true;
+        }
+      }
+
+      const outOfBounds = tp.x < camLeft - 40 || tp.x > camLeft + LOGICAL_W + 40;
+      if (tp.y <= 0 || tp.life <= 0 || outOfBounds || shattered) {
+        const dropX = Math.max(camLeft + 70, Math.min(camLeft + LOGICAL_W - 70, tp.x));
+        this.sound.play(tp.kind === 'drum' ? 'explosion' : 'prop_break');
+        this.triggerShake(tp.kind === 'drum' ? 0.28 : 0.16, tp.kind === 'drum' ? 12 : 7);
+        this.spawnBurst(dropX, tp.z - Math.max(30, tp.y), tp.kind === 'drum' ? '#ff5722' : '#ffe140', true);
+        this.spawnWoodSplinters(dropX, tp.z - Math.max(30, tp.y), tp.kind);
+        this.spawnPickup(tp.drop, dropX, tp.z);
+        this.thrownProps.splice(i, 1);
+      }
+    }
+  }
+
+  private spawnWoodSplinters(x: number, y: number, kind: PropKind) {
+    const count = kind === 'crate' ? 16 : 20;
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 180 + Math.random() * 440;
+      this.sparks.push({
+        x,
+        y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - 180,
+        size: kind === 'crate' ? 12 + Math.random() * 14 : 6 + Math.random() * 8,
+        color:
+          kind === 'crate'
+            ? i % 3 === 0
+              ? '#c4422a'
+              : i % 2 === 0
+                ? '#a46838'
+                : '#d89b5a'
+            : i % 2 === 0
+              ? '#ff6a2b'
+              : '#ffe140',
+        life: 0.48 + Math.random() * 0.35,
+        maxLife: 0.85,
+        gravity: 960,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 18,
+        isPlank: kind === 'crate',
+      });
+    }
+  }
+
+  private updateEmbers(dt: number) {
+    for (const em of this.embers) {
+      em.x += em.vx * dt;
+      em.y += em.vy * dt;
+      if (em.y < -20 || em.x < -20) {
+        em.y = LOGICAL_H + 15;
+        em.x = Math.random() * (LOGICAL_W + 140);
+      }
     }
   }
 
@@ -2200,6 +2444,9 @@ export class HD2DBeatEmUpEngine {
       sp.x += sp.vx * dt;
       sp.y += sp.vy * dt;
       sp.vy += sp.gravity * dt;
+      if (sp.rot !== undefined && sp.vrot !== undefined) {
+        sp.rot += sp.vrot * dt;
+      }
       sp.life -= dt;
       if (sp.life <= 0) this.sparks.splice(i, 1);
     }
@@ -2290,6 +2537,9 @@ export class HD2DBeatEmUpEngine {
     for (const prop of this.props) {
       if (!prop.broken) drawList.push({ z: prop.z, draw: () => this.renderProp(ctx, prop) });
     }
+    for (const tp of this.thrownProps) {
+      drawList.push({ z: tp.z + 4, draw: () => this.renderThrownProp(ctx, tp) });
+    }
     for (const item of this.pickups) {
       drawList.push({ z: item.z, draw: () => this.renderPickup(ctx, item) });
     }
@@ -2309,9 +2559,17 @@ export class HD2DBeatEmUpEngine {
     this.renderWorldVfx(ctx);
     ctx.restore();
 
-    // 4. Foreground Atmosphere (Rain, Neon Bloom Vignette)
+    // 4. Foreground Atmosphere & Parallax Silhouettes (Reference Images 1 & 2!)
+    this.renderForegroundParallax(ctx);
     if (this.stage.hasRain) {
       this.renderRain(ctx);
+    }
+    if (this.stage.hasEmbers) {
+      this.renderEmbers(ctx);
+    }
+    if (this.stage.ambientTint) {
+      ctx.fillStyle = this.stage.ambientTint;
+      ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
     }
 
     // Subtle arcade cinema vignette for contrast & readability
@@ -2368,7 +2626,33 @@ export class HD2DBeatEmUpEngine {
         ctx.fillRect(streakX - 160, 175, 320, 145);
       }
       ctx.restore();
-    } else {
+    } else if (this.stage.isElevator) {
+      // Stage 4: Rising Glass Skyscraper Elevator — vertical downward neon light bands + Floor indicator!
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      for (let i = 0; i < 7; i++) {
+        const ly = ((this.worldTime * 680 + i * 115) % 470) + 25;
+        const grad = ctx.createLinearGradient(0, ly - 35, 0, ly + 35);
+        grad.addColorStop(0, 'rgba(0,0,0,0)');
+        grad.addColorStop(0.5, i % 2 === 0 ? 'rgba(0,242,255,0.16)' : 'rgba(255,46,151,0.14)');
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(190, ly - 35, 900, 70);
+      }
+      ctx.restore();
+      // Digital Elevator Floor Readout on upper steel beam
+      ctx.save();
+      ctx.fillStyle = 'rgba(6, 10, 26, 0.85)';
+      ctx.strokeStyle = '#00f2ff';
+      ctx.lineWidth = 2;
+      ctx.fillRect(560, 96, 160, 34);
+      ctx.strokeRect(560, 96, 160, 34);
+      ctx.font = '900 20px "Courier New", monospace';
+      ctx.fillStyle = '#00f2ff';
+      ctx.textAlign = 'center';
+      ctx.fillText(`▲ FLOOR ${this.elevatorFloor}F`, 640, 120);
+      ctx.restore();
+    } else if (this.stage.id === 0 || this.stage.id === 2) {
       // Stage 1: Subtle shimmering wet-puddle neon reflection pulse on road
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
@@ -2428,6 +2712,7 @@ export class HD2DBeatEmUpEngine {
       const b = Math.sin(p.animTime * 6.5);
       sx = 1 + b * 0.018;
       sy = 1 - b * 0.018;
+      if (p.weapon === 'katana') height = Math.round(274 * dScale);
     } else if (p.action === 'guard') {
       // Compact boxer peek-a-boo tuck — NO sci-fi shield bubble!
       const b = Math.sin(p.animTime * 9);
@@ -2438,6 +2723,7 @@ export class HD2DBeatEmUpEngine {
       const w = Math.sin(p.animTime * 15);
       bobY = Math.abs(w) * 9;
       rot = w * 0.045;
+      if (p.weapon === 'katana') height = Math.round(274 * dScale);
     } else if (p.action === 'attack1' || p.action === 'attack2') {
       sx = 1.07;
       sy = 0.96;
@@ -2447,37 +2733,42 @@ export class HD2DBeatEmUpEngine {
       height = Math.round(258 * dScale);
     } else if (p.action === 'katana_down') {
       const f = Math.min(1, p.actionTimer / Math.max(0.01, p.actionDuration));
-      sx = 1.08;
-      sy = 0.96;
-      rot = -0.14 + f * 0.28; // Overhead lunge down!
+      sx = 1.06;
+      sy = 1.0;
+      height = Math.round(284 * dScale);
+      rot = -0.06 + f * 0.14;
     } else if (p.action === 'katana_up') {
       const f = Math.min(1, p.actionTimer / Math.max(0.01, p.actionDuration));
-      sx = 1.06;
+      sx = 1.05;
       sy = 1.04;
-      rot = 0.16 - f * 0.3; // Low-to-high rising slash!
+      height = Math.round(288 * dScale);
+      rot = 0.08 - f * 0.16;
     } else if (p.action === 'katana_horiz1' || p.action === 'katana_horiz2') {
-      sx = 1.12;
-      sy = 0.94;
-      rot = p.action === 'katana_horiz1' ? 0.1 : -0.06;
+      sx = 1.1;
+      sy = 0.98;
+      height = Math.round(268 * dScale);
+      rot = p.action === 'katana_horiz1' ? 0.06 : -0.04;
     } else if (p.action === 'katana_spin') {
-      // Full 360° body spin for Nade-Giri (撫で斬り)!
+      // Full 360° body spin with REAL hand-gripped katana sprite for Nade-Giri (撫で斬り)!
       const f = Math.min(1, p.actionTimer / Math.max(0.01, p.actionDuration));
       const spinCos = Math.cos(f * Math.PI * 2);
       const spinSign: 1 | -1 = spinCos >= 0 ? 1 : -1;
-      const bodySquashX = Math.max(0.32, Math.abs(spinCos));
+      const bodySquashX = Math.max(0.38, Math.abs(spinCos));
       this.drawSpriteAnchored(
         ctx,
         img,
         p.x,
-        p.z - p.y - 12,
-        Math.round(256 * dScale),
+        p.z - p.y - 10,
+        Math.round(272 * dScale),
         (p.facing * spinSign) as 1 | -1,
-        bodySquashX * 1.08,
-        0.96,
-        0.08 * spinSign
+        bodySquashX * 1.1,
+        0.98,
+        0.06 * spinSign
       );
-      this.drawKatanaInHand(ctx, p, dScale, f, (p.facing * spinSign) as 1 | -1);
       return;
+    } else if (p.action === 'lift_throw') {
+      sx = 1.08;
+      sy = 0.98;
     } else if (p.action === 'megacrash') {
       const spinFlip = Math.floor(p.actionTimer * 18) % 2 === 0 ? 1 : -1;
       this.drawSpriteAnchored(
@@ -2500,158 +2791,60 @@ export class HD2DBeatEmUpEngine {
       rot = 0.1;
     }
 
+    if (p.carriedProp) {
+      height = Math.round(276 * dScale);
+    }
+
     this.drawSpriteAnchored(ctx, img, p.x, p.z - p.y - bobY, height, p.facing, sx, sy, rot);
 
-    // Draw gleaming Plasma Katana gripped in KAI's orange-gloved hand!
-    if (p.weapon === 'katana' && p.action !== 'down' && p.action !== 'hurt' && p.action !== 'guard') {
-      const f = p.actionDuration > 0 ? Math.min(1, p.actionTimer / p.actionDuration) : 0;
-      this.drawKatanaInHand(ctx, p, dScale, f, p.facing);
+    // Render Heavy Wooden Crate or Oil Drum HOISTED OVERHEAD in KAI's raised hands (Reference Image 2!)
+    if (p.carriedProp) {
+      const propKey: SpriteKey = p.carriedProp.kind === 'crate' ? 'prop_crate' : 'prop_drum';
+      const propImg = this.assets.sprites[propKey];
+      const liftH = Math.round((p.carriedProp.kind === 'crate' ? 128 : 124) * dScale);
+      this.drawSpriteAnchored(
+        ctx,
+        propImg,
+        p.x + p.facing * 4 * dScale,
+        p.z - p.y - bobY - 238 * dScale,
+        liftH,
+        p.facing,
+        1.04,
+        1.04,
+        rot * 0.6
+      );
     }
-  }
-
-  private drawKatanaInHand(
-    ctx: CanvasRenderingContext2D,
-    p: PlayerEntity,
-    dScale: number,
-    frac: number,
-    drawFacing: 1 | -1
-  ) {
-    // Anchor directly onto KAI's actual lead orange-gloved fist per pose!
-    let handOffX = 48;
-    let handOffY = 172;
-    let angle = -0.68;
-    let bladeLen = 132;
-    let edgeColor = '#00f2ff';
-    let hotGlow = false;
-
-    if (p.action === 'walk') {
-      handOffX = 42;
-      handOffY = 156;
-      angle = -0.45 + Math.sin(p.animTime * 15) * 0.14;
-    } else if (p.action === 'katana_down') {
-      // Gripped in kai_punch extended fist: overhead cleave down!
-      handOffX = 86;
-      handOffY = 160;
-      angle = -1.65 + frac * 2.75;
-      bladeLen = 154;
-      hotGlow = true;
-    } else if (p.action === 'katana_up') {
-      // Gripped directly in kai_upper's raised fist: low-to-high rising slash!
-      handOffX = 24;
-      handOffY = 198 + frac * 22;
-      angle = 0.7 - frac * 2.3;
-      bladeLen = 152;
-      edgeColor = '#5cf8ff';
-      hotGlow = true;
-    } else if (p.action === 'katana_horiz1') {
-      // Gripped in kai_punch extended fist: wide horizontal sweep L -> R
-      handOffX = 88;
-      handOffY = 158;
-      angle = -0.45 + frac * 0.78;
-      bladeLen = 168;
-      hotGlow = true;
-    } else if (p.action === 'katana_horiz2') {
-      // Gripped in kai_punch extended fist: reverse horizontal return slash R -> L
-      handOffX = 88;
-      handOffY = 155;
-      angle = 0.42 - frac * 0.92;
-      bladeLen = 168;
-      edgeColor = '#ff2e97';
-      hotGlow = true;
-    } else if (p.action === 'katana_spin') {
-      // Gripped straight out in kai_punch sword-arm while spinning 360°!
-      const spinCos = Math.cos(frac * Math.PI * 2);
-      const squash = Math.max(0.32, Math.abs(spinCos));
-      handOffX = 86 * squash;
-      handOffY = 156;
-      angle = 0.05;
-      bladeLen = 185;
-      edgeColor = '#ff2e97';
-      hotGlow = true;
-    } else if (p.action === 'dash') {
-      handOffX = 58;
-      handOffY = 158;
-      angle = 0.12;
-      bladeLen = 145;
-      hotGlow = true;
-    }
-
-    ctx.save();
-    ctx.translate(p.x + drawFacing * handOffX * dScale, p.z - p.y - handOffY * dScale);
-    ctx.scale(drawFacing * dScale, dScale);
-    ctx.rotate(angle);
-
-    // Katana tsuka (wrapped hilt) + golden tsuba guard
-    ctx.fillStyle = '#181a28';
-    ctx.fillRect(-30, -4.5, 32, 9);
-    ctx.strokeStyle = '#ff5436';
-    ctx.lineWidth = 1.5;
-    for (let k = -26; k <= -6; k += 6) {
-      ctx.beginPath();
-      ctx.moveTo(k, -4);
-      ctx.lineTo(k + 4, 4);
-      ctx.stroke();
-    }
-    ctx.fillStyle = '#ffd047';
-    ctx.fillRect(0, -11, 6, 22);
-
-    // Curved glowing samurai plasma katana blade (like Boss Kage-Maru!)
-    ctx.shadowColor = edgeColor;
-    ctx.shadowBlur = hotGlow ? 24 : 14;
-    const bladeGrad = ctx.createLinearGradient(6, 0, bladeLen, 0);
-    bladeGrad.addColorStop(0, '#ffffff');
-    bladeGrad.addColorStop(0.45, edgeColor);
-    bladeGrad.addColorStop(1, '#ffffff');
-    ctx.fillStyle = bladeGrad;
-    ctx.beginPath();
-    ctx.moveTo(6, -5);
-    ctx.quadraticCurveTo(bladeLen * 0.55, -8, bladeLen, -3);
-    ctx.lineTo(bladeLen + 14, 2);
-    ctx.quadraticCurveTo(bladeLen * 0.55, 2, 6, 4);
-    ctx.closePath();
-    ctx.fill();
-
-    // Inner razor-white core edge
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(8, -2);
-    ctx.quadraticCurveTo(bladeLen * 0.55, -4, bladeLen + 8, 1);
-    ctx.stroke();
-
-    // Orange-gloved grip fingers wrapping around the hilt so KAI visibly holds it!
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#e05322';
-    ctx.strokeStyle = '#11131d';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(-14, -6, 15, 12, 4);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.restore();
   }
 
   private resolvePlayerSprite(p: PlayerEntity): SpriteKey {
+    if (p.carriedProp) {
+      return p.action === 'walk' && Math.floor(p.animTime * 9) % 2 === 0 ? 'kai_lift_walk' : 'kai_lift_idle';
+    }
     switch (p.action) {
       case 'guard':
         return 'kai_guard';
+      case 'lift_throw':
+        return 'kai_lift_throw';
       case 'walk':
+        if (p.weapon === 'katana') return 'kai_katana_idle';
         return Math.floor(p.animTime * 9) % 2 === 0 ? 'kai_walk' : 'kai_idle';
-      case 'attack1':
-      case 'attack2':
+      case 'idle':
+        return p.weapon === 'katana' ? 'kai_katana_idle' : 'kai_idle';
       case 'katana_down':
+        return 'kai_katana_down';
+      case 'katana_up':
+        return 'kai_katana_up';
       case 'katana_horiz1':
       case 'katana_horiz2':
-        return 'kai_punch';
-      case 'katana_up':
-        return 'kai_upper';
       case 'katana_spin':
+        return 'kai_katana_horiz';
+      case 'attack1':
+      case 'attack2':
         return 'kai_punch';
       case 'attack3':
       case 'attack4':
       case 'dash':
-        return 'kai_kick';
+        return p.weapon === 'katana' ? 'kai_katana_horiz' : 'kai_kick';
       case 'uppercut':
         return 'kai_upper';
       case 'grab_hold':
@@ -2764,6 +2957,22 @@ export class HD2DBeatEmUpEngine {
     const jitter = prop.shakeTimer > 0 ? (Math.random() - 0.5) * 10 : 0;
     this.drawGroundShadow(ctx, prop.x, prop.z, 54 * dScale, 15 * dScale, 0.52);
     this.drawSpriteAnchored(ctx, img, prop.x + jitter, prop.z, Math.round(134 * dScale), 1, 1, 1, 0);
+  }
+
+  private renderThrownProp(ctx: CanvasRenderingContext2D, tp: ThrownPropEntity) {
+    if (!this.assets) return;
+    const dScale = this.getDepthScale(tp.z);
+    const key: SpriteKey = tp.kind === 'drum' ? 'prop_drum' : 'prop_crate';
+    const img = this.assets.sprites[key];
+    const shScale = Math.max(0.4, 1 - tp.y / 380) * dScale;
+    this.drawGroundShadow(ctx, tp.x, tp.z, 54 * shScale, 14 * shScale, 0.45);
+    const drawH = Math.round(134 * dScale);
+    const drawW = ((img.naturalWidth || img.width) / (img.naturalHeight || img.height)) * drawH;
+    ctx.save();
+    ctx.translate(tp.x, tp.z - tp.y - drawH * 0.5);
+    ctx.rotate(tp.rot);
+    ctx.drawImage(img, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+    ctx.restore();
   }
 
   private renderPickup(ctx: CanvasRenderingContext2D, item: PickupEntity) {
@@ -3019,12 +3228,22 @@ export class HD2DBeatEmUpEngine {
       ctx.restore();
     }
 
-    // Sparks
+    // Sparks & Flying Wooden Crate Planks (Reference Image 2!)
     for (const sp of this.sparks) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, sp.life / sp.maxLife);
-      ctx.fillStyle = sp.color;
-      ctx.fillRect(sp.x - sp.size * 0.5, sp.y - sp.size * 0.5, sp.size, sp.size);
+      if (sp.isPlank) {
+        ctx.translate(sp.x, sp.y);
+        ctx.rotate(sp.rot ?? 0);
+        ctx.fillStyle = sp.color;
+        ctx.strokeStyle = '#1d120a';
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(-sp.size, -3.5, sp.size * 2, 7);
+        ctx.strokeRect(-sp.size, -3.5, sp.size * 2, 7);
+      } else {
+        ctx.fillStyle = sp.color;
+        ctx.fillRect(sp.x - sp.size * 0.5, sp.y - sp.size * 0.5, sp.size, sp.size);
+      }
       ctx.restore();
     }
 
@@ -3055,6 +3274,83 @@ export class HD2DBeatEmUpEngine {
       ctx.lineTo(r.x - 5, r.y + r.len);
       ctx.stroke();
     }
+    ctx.restore();
+  }
+
+  private renderEmbers(ctx: CanvasRenderingContext2D) {
+    ctx.save();
+    for (const em of this.embers) {
+      ctx.globalAlpha = em.alpha;
+      ctx.fillStyle = em.color;
+      ctx.shadowColor = em.color;
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.arc(em.x, em.y, em.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /**
+   * Reference Image 1 (Dragon's Crown iron fence) & Reference Image 2 (chain-link / streetlamp foreground parallax!)
+   * Adds rich 2.5D depth along the bottom edge scrolling at 1.24x speed without obscuring gameplay!
+   */
+  private renderForegroundParallax(ctx: CanvasRenderingContext2D) {
+    const px = (this.cameraX * 1.24) % 420;
+    ctx.save();
+
+    if (this.stage.foreground === 'castle') {
+      // Ornate wrought-iron castle fence & stone pillars along very bottom edge (Reference Image 1!)
+      ctx.fillStyle = 'rgba(10, 8, 16, 0.78)';
+      ctx.strokeStyle = 'rgba(30, 22, 34, 0.9)';
+      ctx.lineWidth = 3;
+      for (let x = -px; x < LOGICAL_W + 420; x += 210) {
+        // Stone fence base pillar
+        ctx.fillRect(x, LOGICAL_H - 42, 34, 42);
+        // Iron spear pickets
+        for (let b = 46; b < 200; b += 22) {
+          ctx.beginPath();
+          ctx.moveTo(x + b, LOGICAL_H);
+          ctx.lineTo(x + b, LOGICAL_H - 32);
+          ctx.stroke();
+        }
+      }
+    } else if (this.stage.foreground === 'docks') {
+      // Harbor chain-link fence segments & iron mooring bollards (Reference Image 2!)
+      ctx.strokeStyle = 'rgba(18, 22, 34, 0.65)';
+      ctx.lineWidth = 2;
+      for (let x = -px; x < LOGICAL_W + 420; x += 420) {
+        ctx.fillStyle = 'rgba(12, 16, 28, 0.85)';
+        ctx.fillRect(x, LOGICAL_H - 54, 14, 54);
+        ctx.fillRect(x + 150, LOGICAL_H - 54, 14, 54);
+        // Diagonal chain-link mesh
+        for (let d = 14; d < 150; d += 14) {
+          ctx.beginPath();
+          ctx.moveTo(x + d, LOGICAL_H - 48);
+          ctx.lineTo(x + Math.min(150, d + 26), LOGICAL_H);
+          ctx.moveTo(x + d, LOGICAL_H);
+          ctx.lineTo(x + Math.min(150, d + 26), LOGICAL_H - 48);
+          ctx.stroke();
+        }
+      }
+    } else if (this.stage.foreground === 'alley') {
+      // Silhouetted guardrail posts & glowing curb reflectors
+      ctx.fillStyle = 'rgba(8, 10, 22, 0.76)';
+      for (let x = -px; x < LOGICAL_W + 420; x += 360) {
+        ctx.fillRect(x, LOGICAL_H - 36, 12, 36);
+        ctx.fillRect(x + 120, LOGICAL_H - 36, 12, 36);
+        ctx.fillRect(x, LOGICAL_H - 24, 132, 8);
+      }
+    } else if (this.stage.foreground === 'elevator') {
+      // Heavy foreground elevator corner steel beams
+      ctx.fillStyle = 'rgba(10, 14, 24, 0.82)';
+      ctx.fillRect(0, LOGICAL_H - 22, LOGICAL_W, 22);
+      ctx.fillStyle = 'rgba(0, 242, 255, 0.25)';
+      ctx.fillRect(40, LOGICAL_H - 12, 240, 4);
+      ctx.fillRect(520, LOGICAL_H - 12, 240, 4);
+      ctx.fillRect(1000, LOGICAL_H - 12, 240, 4);
+    }
+
     ctx.restore();
   }
 
@@ -3102,6 +3398,17 @@ export class HD2DBeatEmUpEngine {
   // --- HUD Snapshot ---
 
   private emitHud() {
+    const boss = this.enemies.find((e) => e.isBoss && !e.dead);
+    const activeBoss: TargetHudInfo | null = boss
+      ? {
+          name: boss.displayName,
+          portrait: boss.portrait,
+          hp: Math.max(0, boss.hp),
+          maxHp: boss.maxHp,
+          isBoss: true,
+        }
+      : null;
+
     this.onHudUpdate({
       phase: this.phase,
       stageId: this.stage.id,
@@ -3117,11 +3424,13 @@ export class HD2DBeatEmUpEngine {
       combo: this.player.hitCount,
       weapon: this.player.weapon,
       weaponHits: this.player.weaponHits,
+      carrying: this.player.carriedProp ? this.player.carriedProp.kind : null,
       goPrompt: this.goPrompt,
       bannerText: this.bannerText,
       bannerSub: this.bannerSub,
       bannerTimer: this.bannerTimer,
       targetEnemy: this.targetEnemy ? { ...this.targetEnemy } : null,
+      activeBoss,
       continueTimer: Math.ceil(this.continueTimer),
       loadProgress: this.loadProgress,
       muted: this.sound.isMuted(),

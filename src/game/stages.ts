@@ -8,6 +8,7 @@ export interface WaveSpawn {
   side: 'left' | 'right';
   z: number;
   delay: number;
+  dropIn?: boolean; // For Elevator / Rooftop vertical drop-in spawns!
 }
 
 export interface StageWave {
@@ -25,6 +26,8 @@ export interface StagePropDef {
   drop: PickupKind;
 }
 
+export type ForegroundStyle = 'alley' | 'subway' | 'docks' | 'elevator' | 'castle';
+
 export interface StageConfig {
   id: StageId;
   title: string;
@@ -36,13 +39,18 @@ export interface StageConfig {
   zMin: number;
   zMax: number;
   hasRain: boolean;
+  hasEmbers: boolean;
   isSubway: boolean;
+  isElevator: boolean;
   isBonusCar: boolean;
+  foreground: ForegroundStyle;
+  ambientTint?: string;
   props: StagePropDef[];
   waves: StageWave[];
 }
 
 export const STAGES: StageConfig[] = [
+  // STAGE 1: Shinjuku Neon Alley (Final Fight / Streets of Rage Downtown)
   {
     id: 0,
     title: 'STAGE 1 — SHINJUKU NEON ALLEY',
@@ -51,18 +59,20 @@ export const STAGES: StageConfig[] = [
     bgm: 'stage1',
     worldLength: 3100,
     timeLimit: 99,
-    // Exact flat wet-asphalt street band below the curb (measured on stage1.webp)
     zMin: 562,
     zMax: 696,
     hasRain: true,
+    hasEmbers: false,
     isSubway: false,
+    isElevator: false,
     isBonusCar: false,
+    foreground: 'alley',
     props: [
-      { kind: 'drum', x: 560, z: 590, drop: 'katana' },
-      { kind: 'crate', x: 1180, z: 585, drop: 'chicken' },
-      { kind: 'drum', x: 1740, z: 655, drop: 'gem' },
-      { kind: 'crate', x: 2220, z: 588, drop: 'chicken' },
-      { kind: 'drum', x: 2560, z: 660, drop: 'katana' },
+      { kind: 'drum', x: 520, z: 595, drop: 'katana' },
+      { kind: 'crate', x: 1120, z: 590, drop: 'chicken' },
+      { kind: 'drum', x: 1720, z: 655, drop: 'gem' },
+      { kind: 'crate', x: 2220, z: 592, drop: 'chicken' },
+      { kind: 'drum', x: 2560, z: 658, drop: 'katana' },
     ],
     waves: [
       {
@@ -107,6 +117,8 @@ export const STAGES: StageConfig[] = [
       },
     ],
   },
+
+  // STAGE 2: Shinjuku Cyber Express (Final Fight Moving Subway Car)
   {
     id: 1,
     title: 'STAGE 2 — SHINJUKU CYBER EXPRESS',
@@ -115,16 +127,18 @@ export const STAGES: StageConfig[] = [
     bgm: 'stage2',
     worldLength: 2650,
     timeLimit: 99,
-    // Exact flat steel diamond-plate floor in front of the subway seats (measured on stage2.webp)
     zMin: 534,
     zMax: 690,
     hasRain: false,
+    hasEmbers: false,
     isSubway: true,
+    isElevator: false,
     isBonusCar: false,
+    foreground: 'subway',
     props: [
-      { kind: 'crate', x: 520, z: 558, drop: 'katana' },
+      { kind: 'crate', x: 520, z: 562, drop: 'katana' },
       { kind: 'drum', x: 1220, z: 645, drop: 'chicken' },
-      { kind: 'crate', x: 1880, z: 555, drop: 'chicken' },
+      { kind: 'crate', x: 1880, z: 560, drop: 'chicken' },
     ],
     waves: [
       {
@@ -150,14 +164,16 @@ export const STAGES: StageConfig[] = [
         triggerX: 1920,
         lockX: 1370,
         isBossWave: true,
-        banner: 'FINAL SHOWDOWN: KAGE-MARU EX',
+        banner: 'SUBWAY BOSS: KAGE-MARU',
         spawns: [
-          { archetype: 'kagemaru', name: 'KAGE-MARU EX', side: 'right', z: 615, delay: 0.4 },
+          { archetype: 'kagemaru', name: 'KAGE-MARU', side: 'right', z: 615, delay: 0.4 },
           { archetype: 'goliath', name: 'ANDORE', side: 'left', z: 662, delay: 2.8 },
         ],
       },
     ],
   },
+
+  // BONUS STAGE: Break the Cyber Car!
   {
     id: 2,
     title: 'BONUS STAGE — BREAK THE CYBER CAR!',
@@ -169,11 +185,190 @@ export const STAGES: StageConfig[] = [
     zMin: 562,
     zMax: 696,
     hasRain: true,
+    hasEmbers: false,
     isSubway: false,
+    isElevator: false,
     isBonusCar: true,
+    foreground: 'alley',
     props: [
       { kind: 'drum', x: 210, z: 600, drop: 'katana' },
     ],
     waves: [],
+  },
+
+  // NEW STAGE 3: Neo-Tokyo Bayside Docks (Streets of Rage / Final Fight Bay Area Homage!)
+  {
+    id: 3,
+    title: 'STAGE 3 — NEO-TOKYO BAYSIDE DOCKS',
+    subtitle: 'AREA 3-1 : TWILIGHT CARGO PIER',
+    bgKey: 'stage3',
+    bgm: 'stage1',
+    worldLength: 3200,
+    timeLimit: 99,
+    zMin: 530,
+    zMax: 696,
+    hasRain: false,
+    hasEmbers: false,
+    isSubway: false,
+    isElevator: false,
+    isBonusCar: false,
+    foreground: 'docks',
+    ambientTint: 'rgba(255, 130, 50, 0.06)',
+    props: [
+      { kind: 'crate', x: 460, z: 585, drop: 'katana' },
+      { kind: 'drum', x: 960, z: 655, drop: 'gem' },
+      { kind: 'crate', x: 1480, z: 575, drop: 'chicken' },
+      { kind: 'drum', x: 1980, z: 650, drop: 'katana' },
+      { kind: 'crate', x: 2560, z: 580, drop: 'chicken' },
+    ],
+    waves: [
+      {
+        triggerX: 220,
+        lockX: 160,
+        banner: 'DOCKSIDE GANG AMBUSH!',
+        spawns: [
+          { archetype: 'bredd', name: 'BREDD', side: 'right', z: 590, delay: 0.1 },
+          { archetype: 'simons', name: 'SIMONS', side: 'right', z: 655, delay: 0.45 },
+          { archetype: 'dug', name: 'DUG', side: 'left', z: 615, delay: 1.2 },
+          { archetype: 'bredd', name: 'HOLLY', side: 'right', z: 570, delay: 1.9 },
+        ],
+      },
+      {
+        triggerX: 1120,
+        lockX: 920,
+        banner: 'WRESTLER BROTHERS!',
+        spawns: [
+          { archetype: 'goliath', name: 'ANDORE', side: 'right', z: 585, delay: 0.2 },
+          { archetype: 'goliath', name: 'G. ANDORE', side: 'left', z: 660, delay: 1.1 },
+          { archetype: 'dug', name: 'DUG', side: 'right', z: 615, delay: 2.0 },
+        ],
+      },
+      {
+        triggerX: 2050,
+        lockX: 1920,
+        isBossWave: true,
+        banner: 'HARBOR BOSS: IRON ANDORE & KAGE',
+        spawns: [
+          { archetype: 'kagemaru', name: 'DOCKS KAGE-MARU', side: 'right', z: 615, delay: 0.35 },
+          { archetype: 'goliath', name: 'IRON ANDORE', side: 'left', z: 655, delay: 1.5 },
+          { archetype: 'simons', name: 'SIMONS', side: 'right', z: 568, delay: 3.4 },
+        ],
+      },
+    ],
+  },
+
+  // NEW STAGE 4: Skyline Glass Elevator (Streets of Rage 2/4 Iconic Rising Elevator Battle!)
+  {
+    id: 4,
+    title: 'STAGE 4 — SKYLINE GLASS ELEVATOR',
+    subtitle: 'AREA 4-1 : ASCENDING TO FLOOR 88F',
+    bgKey: 'stage4',
+    bgm: 'stage2',
+    worldLength: 1280,
+    timeLimit: 99,
+    zMin: 536,
+    zMax: 686,
+    hasRain: false,
+    hasEmbers: false,
+    isSubway: false,
+    isElevator: true,
+    isBonusCar: false,
+    foreground: 'elevator',
+    props: [
+      { kind: 'crate', x: 340, z: 580, drop: 'katana' },
+      { kind: 'drum', x: 960, z: 655, drop: 'chicken' },
+    ],
+    waves: [
+      {
+        triggerX: 0,
+        lockX: 0,
+        banner: 'FLOOR 20F — ELEVATOR AMBUSH!',
+        spawns: [
+          { archetype: 'dug', name: 'SKY DUG', side: 'right', z: 590, delay: 0.3, dropIn: true },
+          { archetype: 'bredd', name: 'BREDD', side: 'left', z: 645, delay: 0.8, dropIn: true },
+          { archetype: 'simons', name: 'SIMONS', side: 'right', z: 625, delay: 1.6, dropIn: true },
+        ],
+      },
+      {
+        triggerX: 0,
+        lockX: 0,
+        banner: 'FLOOR 48F — HEAVY STRIKERS!',
+        spawns: [
+          { archetype: 'goliath', name: 'ANDORE', side: 'right', z: 615, delay: 0.4, dropIn: true },
+          { archetype: 'dug', name: 'DUG', side: 'left', z: 575, delay: 1.0, dropIn: true },
+          { archetype: 'simons', name: 'SIMONS', side: 'right', z: 662, delay: 1.8, dropIn: true },
+        ],
+      },
+      {
+        triggerX: 0,
+        lockX: 0,
+        isBossWave: true,
+        banner: 'FLOOR 88F — PENTHOUSE GUARD!',
+        spawns: [
+          { archetype: 'kagemaru', name: 'SKYLINE KAGE-MARU', side: 'right', z: 612, delay: 0.5, dropIn: true },
+          { archetype: 'goliath', name: 'ANDORE JR.', side: 'left', z: 658, delay: 2.2, dropIn: true },
+        ],
+      },
+    ],
+  },
+
+  // NEW STAGE 5: Shogun Cyber Castle (Double Dragon / Dragon's Crown Final Showdown!)
+  {
+    id: 5,
+    title: 'FINAL STAGE — SHOGUN CYBER CASTLE',
+    subtitle: 'AREA 5-1 : CRIMSON MOON PENTHOUSE DOJO',
+    bgKey: 'stage5',
+    bgm: 'boss',
+    worldLength: 2600,
+    timeLimit: 99,
+    zMin: 545,
+    zMax: 696,
+    hasRain: false,
+    hasEmbers: true,
+    isSubway: false,
+    isElevator: false,
+    isBonusCar: false,
+    foreground: 'castle',
+    ambientTint: 'rgba(180, 20, 45, 0.08)',
+    props: [
+      { kind: 'crate', x: 480, z: 590, drop: 'katana' },
+      { kind: 'drum', x: 1180, z: 655, drop: 'chicken' },
+      { kind: 'crate', x: 1840, z: 585, drop: 'katana' },
+      { kind: 'drum', x: 2150, z: 660, drop: 'chicken' },
+    ],
+    waves: [
+      {
+        triggerX: 220,
+        lockX: 160,
+        banner: 'ROYAL DOJO VANGUARD!',
+        spawns: [
+          { archetype: 'simons', name: 'ELITE SIMONS', side: 'right', z: 595, delay: 0.15 },
+          { archetype: 'dug', name: 'SHADOW DUG', side: 'right', z: 660, delay: 0.5 },
+          { archetype: 'goliath', name: 'DOJO ANDORE', side: 'left', z: 620, delay: 1.3 },
+        ],
+      },
+      {
+        triggerX: 1080,
+        lockX: 900,
+        banner: 'TWIN GIANTS OF THE CASTLE!',
+        spawns: [
+          { archetype: 'goliath', name: 'RED ANDORE', side: 'right', z: 590, delay: 0.2 },
+          { archetype: 'goliath', name: 'BLACK ANDORE', side: 'left', z: 662, delay: 0.9 },
+          { archetype: 'simons', name: 'SIMONS', side: 'right', z: 622, delay: 1.8 },
+          { archetype: 'dug', name: 'DUG', side: 'left', z: 575, delay: 2.6 },
+        ],
+      },
+      {
+        triggerX: 1850,
+        lockX: 1320,
+        isBossWave: true,
+        banner: 'FINAL BOSS: SHIN KAGE-MARU',
+        spawns: [
+          { archetype: 'kagemaru', name: 'SHIN KAGE-MARU', side: 'right', z: 620, delay: 0.5 },
+          { archetype: 'simons', name: 'ROYAL GUARD', side: 'left', z: 575, delay: 2.6 },
+          { archetype: 'goliath', name: 'CASTLE ANDORE', side: 'right', z: 668, delay: 5.0 },
+        ],
+      },
+    ],
   },
 ];

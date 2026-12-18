@@ -1,5 +1,8 @@
 import bgStage1Url from '../assets/bg/stage1.webp';
 import bgStage2Url from '../assets/bg/stage2.webp';
+import bgStage3Url from '../assets/bg/stage3.webp';
+import bgStage4Url from '../assets/bg/stage4.webp';
+import bgStage5Url from '../assets/bg/stage5.webp';
 
 import kaiIdleUrl from '../assets/sprites/kai_idle.webp';
 import kaiWalkUrl from '../assets/sprites/kai_walk.webp';
@@ -10,6 +13,14 @@ import kaiKneeUrl from '../assets/sprites/kai_knee.webp';
 import kaiHurricaneUrl from '../assets/sprites/kai_hurricane.webp';
 import kaiHurtUrl from '../assets/sprites/kai_hurt.webp';
 import kaiGuardUrl from '../assets/sprites/kai_guard.webp';
+import kaiKatanaIdleUrl from '../assets/sprites/kai_katana_idle.webp';
+import kaiKatanaDownUrl from '../assets/sprites/kai_katana_down.webp';
+import kaiKatanaHorizUrl from '../assets/sprites/kai_katana_horiz.webp';
+import kaiKatanaUpUrl from '../assets/sprites/kai_katana_up.webp';
+import kaiLiftIdleUrl from '../assets/sprites/kai_lift_idle.webp';
+import kaiLiftWalkUrl from '../assets/sprites/kai_lift_walk.webp';
+import kaiLiftThrowUrl from '../assets/sprites/kai_lift_throw.webp';
+import kaiShoutUrl from '../assets/sprites/kai_shout.webp';
 
 import breddIdleUrl from '../assets/sprites/bredd_idle.webp';
 import breddWalkUrl from '../assets/sprites/bredd_walk.webp';
@@ -51,6 +62,14 @@ export type SpriteKey =
   | 'kai_hurricane'
   | 'kai_hurt'
   | 'kai_guard'
+  | 'kai_katana_idle'
+  | 'kai_katana_down'
+  | 'kai_katana_horiz'
+  | 'kai_katana_up'
+  | 'kai_lift_idle'
+  | 'kai_lift_walk'
+  | 'kai_lift_throw'
+  | 'kai_shout'
   | 'bredd_idle'
   | 'bredd_walk'
   | 'bredd_punch'
@@ -68,7 +87,7 @@ export type SpriteKey =
   | 'item_chicken'
   | 'bonus_car';
 
-export type BgKey = 'stage1' | 'stage2';
+export type BgKey = 'stage1' | 'stage2' | 'stage3' | 'stage4' | 'stage5';
 
 export const PORTRAIT_URLS: Record<PortraitKey, string> = {
   kai: portraitKaiUrl,
@@ -83,6 +102,9 @@ export const PORTRAIT_URLS: Record<PortraitKey, string> = {
 const BG_URLS: Record<BgKey, string> = {
   stage1: bgStage1Url,
   stage2: bgStage2Url,
+  stage3: bgStage3Url,
+  stage4: bgStage4Url,
+  stage5: bgStage5Url,
 };
 
 const SPRITE_URLS: Record<SpriteKey, string> = {
@@ -95,6 +117,14 @@ const SPRITE_URLS: Record<SpriteKey, string> = {
   kai_hurricane: kaiHurricaneUrl,
   kai_hurt: kaiHurtUrl,
   kai_guard: kaiGuardUrl,
+  kai_katana_idle: kaiKatanaIdleUrl,
+  kai_katana_down: kaiKatanaDownUrl,
+  kai_katana_horiz: kaiKatanaHorizUrl,
+  kai_katana_up: kaiKatanaUpUrl,
+  kai_lift_idle: kaiLiftIdleUrl,
+  kai_lift_walk: kaiLiftWalkUrl,
+  kai_lift_throw: kaiLiftThrowUrl,
+  kai_shout: kaiShoutUrl,
   bredd_idle: breddIdleUrl,
   bredd_walk: breddWalkUrl,
   bredd_punch: breddPunchUrl,
@@ -163,12 +193,10 @@ function buildTintedCanvas(img: HTMLImageElement, variant: 'dug' | 'simons'): HT
       const isRedShoe = r > 115 && g < 72 && b < 72 && r - g > 45;
       if (isPinkMohawk || isRedShoe) {
         if (variant === 'dug') {
-          // Electric Cyan mohawk & cyan sneakers
           d[i] = Math.round(g * 0.65);
           d[i + 1] = Math.min(255, Math.round(r * 0.95));
           d[i + 2] = Math.min(255, Math.round(r * 1.05));
         } else {
-          // Blazing Gold / Amber mohawk & gold sneakers
           d[i] = Math.min(255, Math.round(r * 1.05));
           d[i + 1] = Math.min(255, Math.round(r * 0.78));
           d[i + 2] = Math.round(g * 0.45);
@@ -213,7 +241,6 @@ export async function loadAllAssets(onProgress?: (ratio: number) => void): Promi
     }),
   ]);
 
-  // Pre-bake Final Fight style palette-swap street punk variants (DUG = cyan mohawk, SIMONS = gold mohawk; skin stays natural!)
   const breddKeys: SpriteKey[] = ['bredd_idle', 'bredd_walk', 'bredd_punch', 'bredd_hurt'];
   for (const k of breddKeys) {
     tintedSprites[`dug:${k}`] = buildTintedCanvas(sprites[k], 'dug');

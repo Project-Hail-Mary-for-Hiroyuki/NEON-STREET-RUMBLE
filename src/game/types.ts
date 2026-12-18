@@ -9,7 +9,8 @@ export type GamePhase =
   | 'victory'
   | 'gameover';
 
-export type StageId = 0 | 1 | 2; // 0: Shinjuku Neon Alley, 1: Cyber Subway Express, 2: Bonus Car Smash
+// 0: Shinjuku Alley, 1: Cyber Subway, 2: Bonus Car Smash, 3: Bayside Docks, 4: Glass Elevator, 5: Shogun Castle
+export type StageId = 0 | 1 | 2 | 3 | 4 | 5;
 
 export type PortraitKey = 'kai' | 'bredd' | 'dug' | 'simons' | 'goliath' | 'kagemaru' | 'car';
 
@@ -28,6 +29,7 @@ export type PlayerAction =
   | 'katana_horiz1'
   | 'katana_horiz2'
   | 'katana_spin'
+  | 'lift_throw'
   | 'jump'
   | 'jump_kick'
   | 'wall_jump'
@@ -52,10 +54,27 @@ export type EnemyAction =
   | 'knockdown'
   | 'getup';
 
+export type EnemyAiMode =
+  | 'stalk'
+  | 'approach'
+  | 'retreat'
+  | 'sidestep'
+  | 'flank'
+  | 'lineup_charge';
+
+export type PropKind = 'drum' | 'crate';
+
+export type PickupKind = 'chicken' | 'katana' | 'gem';
+
+export interface CarriedProp {
+  kind: PropKind;
+  drop: PickupKind;
+}
+
 export interface PlayerEntity {
   x: number;
-  z: number; // Depth lane (ground Y on screen)
-  y: number; // Jump elevation above ground (>= 0)
+  z: number;
+  y: number;
   vx: number;
   vz: number;
   vy: number;
@@ -80,20 +99,13 @@ export interface PlayerEntity {
   weapon: 'none' | 'katana';
   weaponHits: number;
   weaponDropHits: number;
+  carriedProp: CarriedProp | null;
   animTime: number;
   flashTimer: number;
   wallJumpUsed: boolean;
   guardTime: number;
   finisherToggle: number;
 }
-
-export type EnemyAiMode =
-  | 'stalk'
-  | 'approach'
-  | 'retreat'
-  | 'sidestep'
-  | 'flank'
-  | 'lineup_charge';
 
 export interface EnemyEntity {
   id: number;
@@ -130,10 +142,7 @@ export interface EnemyEntity {
   thrownHitIds: Set<number>;
   dead: boolean;
   fadeTimer: number;
-  hueFilter?: string;
 }
-
-export type PropKind = 'drum' | 'crate';
 
 export interface PropEntity {
   id: number;
@@ -148,7 +157,19 @@ export interface PropEntity {
   broken: boolean;
 }
 
-export type PickupKind = 'chicken' | 'katana' | 'gem';
+export interface ThrownPropEntity {
+  id: number;
+  kind: PropKind;
+  drop: PickupKind;
+  x: number;
+  z: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  hitIds: Set<number>;
+  life: number;
+}
 
 export interface PickupEntity {
   id: number;
@@ -193,6 +214,9 @@ export interface SparkParticle {
   life: number;
   maxLife: number;
   gravity: number;
+  rot?: number;
+  vrot?: number;
+  isPlank?: boolean;
 }
 
 export interface HitBurst {
@@ -243,11 +267,13 @@ export interface HudSnapshot {
   combo: number;
   weapon: 'none' | 'katana';
   weaponHits: number;
+  carrying: PropKind | null;
   goPrompt: boolean;
   bannerText: string;
   bannerSub: string;
   bannerTimer: number;
   targetEnemy: TargetHudInfo | null;
+  activeBoss: TargetHudInfo | null;
   continueTimer: number;
   loadProgress: number;
   muted: boolean;
